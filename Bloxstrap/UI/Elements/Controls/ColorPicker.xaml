@@ -36,7 +36,7 @@
         <!-- Hue -->
         <Border x:Name="HueBar" Height="12" CornerRadius="6" Margin="0,12,0,0" Cursor="Hand"
                 MouseLeftButtonDown="Hue_Down" MouseMove="Hue_Move"
-                MouseLeftButtonUp="Hue_Up" MouseLeave="Hue_Up">
+                MouseLeftButtonUp="Hue_Up" MouseLeave="Hue_Leave">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                     <GradientStop Color="#FF0000" Offset="0" />

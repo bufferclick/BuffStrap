@@ -167,6 +167,13 @@ namespace Bloxstrap.UI.Elements.Controls
             if (HueBar.IsMouseCaptured) HueBar.ReleaseMouseCapture();
         }
 
+        private void Hue_Leave(object sender, MouseEventArgs e)
+        {
+            if (!_draggingHue) return;
+            _draggingHue = false;
+            if (HueBar.IsMouseCaptured) HueBar.ReleaseMouseCapture();
+        }
+
         private void PickHue(Point position)
         {
             double width = Math.Max(HueBar.ActualWidth, 1);
