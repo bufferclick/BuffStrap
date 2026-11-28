@@ -141,7 +141,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$WEBHOOK" ]; then
-            echo "DISCORD_STABLE_WEBHOOK is not set; skipping the announcement."
+            echo "::error title=Discord::The DISCORD_STABLE_WEBHOOK secret is not set, so no announcement was sent."
             exit 0
           fi
           previous=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
@@ -166,7 +166,19 @@ jobs:
                   {type: 2, style: 5, label: "Website", url: "https://buff.is-cool.dev"}
                 ]}
               ]}]}')
-          curl -sS -f -H "Content-Type: application/json" -d "$body" "$WEBHOOK"
+          # wait=true hands back the message Discord created, so a send can be
+          # proven rather than assumed.
+          sep="?"
+          case "$WEBHOOK" in *\?*) sep="&" ;; esac
+          response=$(curl -sS -X POST -H "Content-Type: application/json" -d "$body" \
+            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true" || true)
+          code=$(printf '%s' "$response" | tail -n 1)
+          json=$(printf '%s' "$response" | sed '$d')
+          if [ "$code" = "200" ]; then
+            echo "::notice title=Discord::Announcement sent, message id $(printf '%s' "$json" | jq -r '.id // "unknown"')."
+          else
+            echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
+          fi
 
   # Pre-release test builds: tags such as v1.0.3-alpha.1. The zip is deliberately
   # not named BuffStrap.exe, so setup and the auto-updater can never select it.
@@ -246,7 +258,7 @@ jobs:
         run: |
           if [ -z "$WEBHOOK" ]; then
             if [ -z "$FALLBACK" ]; then
-              echo "No Discord webhook configured; skipping the alpha announcement."
+              echo "::error title=Discord::Neither DISCORD_ALPHA_WEBHOOK nor DISCORD_STABLE_WEBHOOK is set, so no alpha announcement was sent."
               exit 0
             fi
             echo "DISCORD_ALPHA_WEBHOOK is not set; using the stable webhook."
@@ -276,4 +288,16 @@ jobs:
                   {type: 2, style: 5, label: "Download zip", url: $zip}
                 ]}
               ]}]}')
-          curl -sS -f -H "Content-Type: application/json" -d "$body" "$WEBHOOK"
+          # wait=true hands back the message Discord created, so a send can be
+          # proven rather than assumed.
+          sep="?"
+          case "$WEBHOOK" in *\?*) sep="&" ;; esac
+          response=$(curl -sS -X POST -H "Content-Type: application/json" -d "$body" \
+            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true" || true)
+          code=$(printf '%s' "$response" | tail -n 1)
+          json=$(printf '%s' "$response" | sed '$d')
+          if [ "$code" = "200" ]; then
+            echo "::notice title=Discord::Alpha announcement sent, message id $(printf '%s' "$json" | jq -r '.id // "unknown"')."
+          else
+            echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
+          fi
