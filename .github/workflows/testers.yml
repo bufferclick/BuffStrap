@@ -6,8 +6,12 @@ name: Tester credits
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    # A few times a day, so someone joining or leaving the tester role shows up
+    # without anyone having to do anything.
+    - cron: "23 */6 * * *"
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths: [".github/workflows/testers.yml", "site/tools/fetch_testers.py"]
@@ -25,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Read testers from Discord
         env:
