@@ -25,6 +25,11 @@ jobs:
   notify:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Post the announcement
         env:
           TARGET: ${{ inputs.target }}
@@ -50,11 +55,19 @@ jobs:
             exit 0
           fi
 
-          page="https://buff.is-cool.dev/alpha/3c4d938c539ddcb53c84db0ea9ef9750/"
           zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
+          id=$(printf '%s' "$TAG" | sha256sum | cut -c1-32)
+          page="https://buff.is-cool.dev/alpha/$id/"
+
+          previous=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            changes=$(git log --no-merges --pretty='- %s' "$previous..$TAG" | head -15)
+          else
+            changes=$(git log -1 --pretty='- %s')
+          fi
 
           body=$(jq -n --arg tag "$TAG" --arg page "$page" --arg zip "$zip" \
-            --arg changes "- Components V2 test message\n- Nothing here changes your install" \
+            --arg changes "$changes" \
             '{username: "BuffStrap", flags: 32768,
               allowed_mentions: {roles: ["1575803182431342686"]},
               components: [{type: 17, accent_color: 10702164, components: [
@@ -73,7 +86,7 @@ jobs:
           case "$webhook" in *\?*) sep="&" ;; esac
 
           response=$(curl -sS -X POST -H "Content-Type: application/json" \
-            -d "$body" -w '\n%{http_code}' "${webhook}${sep}wait=true" || true)
+            -d "$body" -w '\n%{http_code}' "${webhook}${sep}wait=true&with_components=true" || true)
 
           code=$(printf '%s' "$response" | tail -n 1)
           json=$(printf '%s' "$response" | sed '$d')
