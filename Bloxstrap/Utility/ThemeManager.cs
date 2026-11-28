@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.Utility
 {
@@ -112,7 +113,7 @@ namespace Bloxstrap.Utility
 
         private static void ApplyFont(LauncherTheme? theme)
         {
-            FontFamily? family = null;
+            MediaFont? family = null;
 
             try
             {
@@ -122,7 +123,7 @@ namespace Bloxstrap.Utility
                     family = Fonts.GetFontFamilies(directory, Path.GetFileName(path)).FirstOrDefault();
                 }
                 else if (!String.IsNullOrWhiteSpace(theme?.FontFamily))
-                    family = new FontFamily(theme!.FontFamily!);
+                    family = new MediaFont(theme!.FontFamily!);
             }
             catch (Exception) { }
 
@@ -132,7 +133,7 @@ namespace Bloxstrap.Utility
             ApplyWindowStyle(typeof(Wpf.Ui.Controls.UiWindow), family, icon);
         }
 
-        private static void ApplyWindowStyle(Type windowType, FontFamily? family, ImageSource? icon)
+        private static void ApplyWindowStyle(Type windowType, MediaFont? family, ImageSource? icon)
         {
             var resources = Application.Current?.Resources;
             if (resources is null) return;
