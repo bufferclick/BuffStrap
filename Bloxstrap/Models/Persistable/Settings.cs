@@ -32,6 +32,13 @@ namespace Bloxstrap.Models.Persistable
         public bool UseFastFlagManager { get; set; } = true;
         public bool WPFSoftwareRender { get; set; } = false;
         public bool EnableAnalytics { get; set; } = false;
+
+        // launcher music
+        public bool MusicEnabled { get; set; } = false;
+        public int MusicVolume { get; set; } = 35;
+        public bool MusicShuffle { get; set; } = false;
+        public List<string> MusicTracks { get; set; } = new();
+
         public bool StaticDirectory { get; set; } = false;
         public string Channel { get; set; } = RobloxInterfaces.Deployment.DefaultChannel;
         public string RobloxDomain { get; set; } = RobloxInterfaces.Deployment.DefaultRobloxDomain;

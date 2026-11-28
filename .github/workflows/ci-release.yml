@@ -126,6 +126,12 @@ jobs:
             release/BuffStrap.exe
             release/BuffStrapSetup.exe
 
+      # The changelog below is built from the commits since the previous tag, so
+      # the repository needs its full history here.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       # Community notification. The webhook lives in a repository secret so it is
       # never written into this public repository.
       - name: Notify Discord (stable)
@@ -138,7 +144,14 @@ jobs:
             echo "DISCORD_STABLE_WEBHOOK is not set; skipping the announcement."
             exit 0
           fi
-          body=$(jq -n --arg url "https://github.com/bufferclick/BuffStrap/releases/tag/$TAG" --arg tag "$TAG"             '{username: "BuffStrap", content: ("**BuffStrap " + $tag + " is out.**\nDownload: " + $url + "\nOr use the site: https://buff.is-cool.dev")}')
+          previous=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            changes=$(git log --no-merges --pretty='- %s' "$previous..$TAG" | head -15)
+          else
+            changes=$(git log -1 --pretty='- %s')
+          fi
+          body=$(jq -n --arg url "https://github.com/bufferclick/BuffStrap/releases/tag/$TAG" --arg tag "$TAG" --arg changes "$changes" \
+            '{username: "BuffStrap", content: ("**BuffStrap " + $tag + " is out.**\n\n**Changelog**\n" + $changes + "\n\nDownload: " + $url + "\nOr use the site: https://buff.is-cool.dev")}')
           curl -sS -f -H "Content-Type: application/json" -d "$body" "$WEBHOOK"
 
   # Pre-release test builds: tags such as v1.0.3-alpha.1. The zip is deliberately
@@ -182,6 +195,32 @@ jobs:
           files: |
             release/BuffStrap-alpha-win-x64.zip
 
+      # Every alpha build gets its own random-looking link, so a shared URL never
+      # points at a different build later. The id is derived from the tag, so the
+      # page and the Discord message always agree.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Publish this build's own page
+        continue-on-error: true
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=$(printf '%s' "$TAG" | sha256sum | cut -c1-32)
+          date=$(date -u +%Y-%m-%d)
+          zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
+          mkdir -p "alpha/$id"
+          sed -e "s|{{TAG}}|$TAG|g" -e "s|{{ID}}|$id|g" -e "s|{{DATE}}|$date|g" -e "s|{{ZIP_URL}}|$zip|g" \
+            alpha/build-template.html > "alpha/$id/index.html"
+          echo "BUILD_PAGE=https://buff.is-cool.dev/alpha/$id/" >> "$GITHUB_ENV"
+          git config user.name "BuffStrap builds"
+          git config user.email "builds@buff.is-cool.dev"
+          git add "alpha/$id/index.html"
+          git commit -m "Alpha page for $TAG"
+          git push origin HEAD:main
+
       # Alpha testers get a ping on their own channel. A second webhook is needed
       # because a Discord webhook can only post to the channel it was created in.
       - name: Notify Discord (alpha testers)
@@ -199,5 +238,13 @@ jobs:
             echo "DISCORD_ALPHA_WEBHOOK is not set; using the stable webhook."
             WEBHOOK="$FALLBACK"
           fi
-          body=$(jq -n --arg tag "$TAG"             '{username: "BuffStrap", content: ("<@&1575803182431342686> **New alpha version available: " + $tag + "**\nHead to https://buff.is-cool.dev/alpha/"), allowed_mentions: {roles: ["1575803182431342686"]}}')
+          page="${BUILD_PAGE:-https://buff.is-cool.dev/alpha/}"
+          previous=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            changes=$(git log --no-merges --pretty='- %s' "$previous..$TAG" | head -15)
+          else
+            changes=$(git log -1 --pretty='- %s')
+          fi
+          body=$(jq -n --arg tag "$TAG" --arg page "$page" --arg changes "$changes" \
+            '{username: "BuffStrap", content: ("<@&1575803182431342686> **New alpha version available: " + $tag + "**\n\n**Changelog**\n" + $changes + "\n\nThis build: " + $page + "\nAll builds: https://buff.is-cool.dev/alpha/"), allowed_mentions: {roles: ["1575803182431342686"]}}')
           curl -sS -f -H "Content-Type: application/json" -d "$body" "$WEBHOOK"

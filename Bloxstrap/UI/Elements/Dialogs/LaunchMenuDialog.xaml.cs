@@ -40,6 +40,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
             InitializeComponent();
 
             ApplyPreReleaseIdentity();
+            WireMusic();
         }
 
         /// <summary>
@@ -61,6 +62,60 @@ namespace Bloxstrap.UI.Elements.Dialogs
             {
                 App.Logger.WriteLine("LaunchMenuDialog::ApplyPreReleaseIdentity", ex.Message);
             }
+        }
+
+        private bool _suppressVolumeChange;
+
+        private void WireMusic()
+        {
+            MusicPlayer.Changed += OnMusicChanged;
+            Closed += (_, _) => MusicPlayer.Changed -= OnMusicChanged;
+
+            _suppressVolumeChange = true;
+            MusicVolumeSlider.Value = MusicPlayer.Volume;
+            _suppressVolumeChange = false;
+
+            UpdateMusicBar();
+        }
+
+        private void OnMusicChanged(object? sender, EventArgs e) => UpdateMusicBar();
+
+        private void UpdateMusicBar()
+        {
+            bool playing = MusicPlayer.IsPlaying && !MusicPlayer.IsPaused;
+
+            MusicToggleButton.Content = playing ? "Pause" : "Play";
+
+            var name = MusicPlayer.CurrentName;
+            MusicTrackText.Text = name is not null
+                ? "Music: " + name
+                : App.Settings.Prop.MusicEnabled ? "Music is on, no tracks yet" : "Music is off";
+        }
+
+        private void MusicToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (!App.Settings.Prop.MusicEnabled || MusicPlayer.Tracks().Count == 0)
+            {
+                new MusicWindow { Owner = this }.ShowDialog();
+                UpdateMusicBar();
+                return;
+            }
+
+            MusicPlayer.TogglePause();
+        }
+
+        private void MusicLibrary_Click(object sender, RoutedEventArgs e)
+        {
+            new MusicWindow { Owner = this }.ShowDialog();
+            UpdateMusicBar();
+        }
+
+        private void MusicVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_suppressVolumeChange) return;
+
+            MusicPlayer.Volume = (int)Math.Round(MusicVolumeSlider.Value);
+            App.Settings.Save();
         }
 
         private void ConfirmFactoryReset()

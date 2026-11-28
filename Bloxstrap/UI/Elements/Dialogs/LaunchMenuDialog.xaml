@@ -65,6 +65,29 @@
                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" TabIndex="3"
                                Command="{Binding LaunchFavoritesCommand, Mode=OneTime}" />
                 </Grid>
+
+                <!-- Launcher music: keeps playing while other BuffStrap windows open. -->
+                <Grid x:Name="MusicBar" Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:Button x:Name="MusicToggleButton" Height="36" Width="64" Content="Play" TabIndex="4"
+                               ToolTip="Play or pause launcher music" AutomationProperties.Name="Play or pause music"
+                               Click="MusicToggle_Click" />
+                    <ui:Button x:Name="MusicLibraryButton" Grid.Column="1" Margin="6,0,0,0" Height="36" Width="36" Icon="MusicNote224"
+                               TabIndex="5" ToolTip="Music library" AutomationProperties.Name="Music library"
+                               Click="MusicLibrary_Click" />
+                    <TextBlock x:Name="MusicTrackText" Grid.Column="2" Margin="10,0,10,0" VerticalAlignment="Center"
+                               FontSize="12" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Slider x:Name="MusicVolumeSlider" Grid.Column="3" Width="96" VerticalAlignment="Center"
+                               Minimum="0" Maximum="100" TabIndex="6"
+                               ToolTip="Music volume" AutomationProperties.Name="Music volume"
+                               ValueChanged="MusicVolume_Changed" />
+                </Grid>
             </StackPanel>
         </Grid>
     </Grid>

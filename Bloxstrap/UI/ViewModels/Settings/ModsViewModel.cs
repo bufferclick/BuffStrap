@@ -70,8 +70,8 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
         public sealed class CursorSetItem
         {
-            public Bloxstrap.Utility.CustomCursors.CursorSet Set { get; init; } = null!;
-            public string Name => Set.Name;
+            public Bloxstrap.Utility.CustomCursors.CursorSet? Set { get; init; }
+            public string Name => Set?.Name ?? "None - Roblox default";
             public BitmapSource? Image { get; init; }
         }
 
@@ -133,7 +133,7 @@ namespace Bloxstrap.UI.ViewModels.Settings
                     window.ShowDialog();
                     ReloadCursorSets();
                     if (window.ImportedSetId is string id)
-                        SelectedCursorSet = CursorSets.FirstOrDefault(x => x.Set.Id == id) ?? SelectedCursorSet;
+                        SelectedCursorSet = CursorSets.FirstOrDefault(x => x.Set?.Id == id) ?? SelectedCursorSet;
                     return;
                 }
                 catch (Exception) { /* Fall back to the system browser below. */ }
@@ -171,11 +171,14 @@ namespace Bloxstrap.UI.ViewModels.Settings
             try
             {
                 CursorSets.Clear();
+                CursorSets.Add(new CursorSetItem());
                 foreach (var set in Bloxstrap.Utility.CustomCursors.List())
                     CursorSets.Add(new CursorSetItem { Set = set, Image = LoadImage(set.ImagePath) });
 
                 var active = Bloxstrap.Utility.CustomCursors.Active();
-                _selectedCursorSet = active is null ? null : CursorSets.FirstOrDefault(x => x.Set.Id == active.Id);
+                _selectedCursorSet = active is null
+                    ? CursorSets.FirstOrDefault()
+                    : CursorSets.FirstOrDefault(x => x.Set?.Id == active.Id);
                 OnPropertyChanged(nameof(SelectedCursorSet));
                 OnPropertyChanged(nameof(SelectedCursorSetImage));
             }
@@ -203,7 +206,7 @@ namespace Bloxstrap.UI.ViewModels.Settings
             {
                 var imported = Bloxstrap.Utility.CustomCursors.Import(dialog.FileName);
                 ReloadCursorSets();
-                SelectedCursorSet = CursorSets.FirstOrDefault(x => x.Set.Id == imported.Id) ?? SelectedCursorSet;
+                SelectedCursorSet = CursorSets.FirstOrDefault(x => x.Set?.Id == imported.Id) ?? SelectedCursorSet;
             }
             catch (Exception ex)
             {
@@ -213,9 +216,9 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
         private void RemoveCursor()
         {
-            if (_selectedCursorSet is null)
+            if (_selectedCursorSet?.Set is null)
             {
-                Frontend.ShowMessageBox("Choose a custom cursor set first.", MessageBoxImage.Information);
+                Frontend.ShowMessageBox("Choose an imported cursor set first - the None entry has nothing to remove.", MessageBoxImage.Information);
                 return;
             }
 

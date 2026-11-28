@@ -241,6 +241,9 @@ namespace Bloxstrap
 
         public static void LaunchRoblox(LaunchMode launchMode)
         {
+            // Fade the launcher music out as Roblox takes over.
+            Bloxstrap.Utility.MusicPlayer.FadeOutAndStop(TimeSpan.FromSeconds(1.2));
+
             const string LOG_IDENT = "LaunchHandler::LaunchRoblox";
 
             if (launchMode == LaunchMode.None)
