@@ -8,7 +8,8 @@
         Background="{ui:ThemeResource ApplicationBackgroundBrush}">
     <Grid Background="{DynamicResource MainWindowBackgroundBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+            <RowDefinition Height="*" /><RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar Grid.Row="0" Padding="8" Title="Launcher music" Icon="pack://application:,,,/Bloxstrap.ico"
                      ShowMinimize="False" ShowMaximize="False" CanMaximize="False" />
@@ -17,10 +18,16 @@
             <TextBlock Text="Tracks loop in the order below, fade in when BuffStrap starts and fade out when Roblox launches. Opening settings or accounts never interrupts them."
                        TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
         </StackPanel>
-        <ListBox x:Name="TrackList" Grid.Row="2" Margin="18,0" Background="Transparent" BorderThickness="0"
+        <StackPanel Grid.Row="2" Margin="18,0,18,10" Orientation="Horizontal">
+            <ui:Button x:Name="PlayPauseButton" Content="Play" Width="76" Click="PlayPause_Click" />
+            <ui:Button Content="Next track" Margin="8,0,0,0" Click="Next_Click" />
+            <TextBlock x:Name="NowPlayingText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12"
+                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+        </StackPanel>
+        <ListBox x:Name="TrackList" Grid.Row="3" Margin="18,8" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionMode="Single"
                  AutomationProperties.Name="Music tracks" />
-        <Grid Grid.Row="3" Margin="18,12,18,18">
+        <Grid Grid.Row="4" Margin="18,12,18,18">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>

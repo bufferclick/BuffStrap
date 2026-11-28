@@ -4,8 +4,8 @@
        up to 0.0.3 at most. Pre-release test builds use v<version>-alpha.<number>
        tags (for example v1.0.7-alpha.1) and never change this version. -->
   <PropertyGroup>
-    <Version>1.8.0</Version>
-    <FileVersion>1.8.0.0</FileVersion>
+    <Version>1.8.1</Version>
+    <FileVersion>1.8.1.0</FileVersion>
     <Authors>Buffer</Authors>
     <Company>Buffer</Company>
   </PropertyGroup>

@@ -75,6 +75,11 @@ namespace Bloxstrap.UI.Elements.Dialogs
             MusicVolumeSlider.Value = MusicPlayer.Volume;
             _suppressVolumeChange = false;
 
+            // The menu is where the music is heard, so it is started here as well:
+            // startup order should never be the reason it stays silent.
+            if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted)
+                MusicPlayer.Start(TimeSpan.FromSeconds(2));
+
             UpdateMusicBar();
         }
 

@@ -19,6 +19,10 @@ namespace Bloxstrap.Utility
         private static double _targetVolume;
         private static bool _fadingOut;
         private static bool _started;
+        private static bool _wantsPlayback;
+
+        /// <summary>The last thing that went wrong, shown in the music window.</summary>
+        public static string? LastError { get; private set; }
 
         public static string Root => Path.Combine(Paths.Base, "Music");
 
@@ -62,6 +66,40 @@ namespace Bloxstrap.Utility
 
         public static event EventHandler? Changed;
 
+        static MusicPlayer()
+        {
+            // Open, then play from the media-opened callback: playing straight
+            // after Open can be dropped while the file is still being decoded.
+            Player.MediaOpened += (_, _) =>
+            {
+                LastError = null;
+
+                if (!Player.HasAudio)
+                    LastError = "That file has no audio track BuffStrap can play.";
+
+                Player.Volume = _fadingOut ? Player.Volume : _targetVolume;
+
+                if (_wantsPlayback)
+                    Player.Play();
+
+                RaiseChanged();
+            };
+
+            Player.MediaFailed += (_, e) =>
+            {
+                LastError = e.ErrorException?.Message ?? "That track could not be played.";
+                App.Logger.WriteLine("MusicPlayer::MediaFailed", LastError);
+
+                // A broken file should not silence the whole playlist.
+                if (_wantsPlayback && Tracks().Count > 1)
+                    Next();
+                else
+                    RaiseChanged();
+            };
+
+            Player.MediaEnded += OnMediaEnded;
+        }
+
         private static void RaiseChanged()
         {
             try { Changed?.Invoke(null, EventArgs.Empty); } catch (Exception) { }
@@ -97,6 +135,8 @@ namespace Bloxstrap.Utility
             if (_index < 0) _index = 0;
 
             _started = true;
+            _wantsPlayback = true;
+            IsPaused = false;
             _fadingOut = false;
             Player.Volume = 0;
 
@@ -115,13 +155,13 @@ namespace Bloxstrap.Utility
 
             try
             {
-                Player.Open(new Uri(tracks[_index]));
-                Player.Play();
-                Player.MediaEnded -= OnMediaEnded;
-                Player.MediaEnded += OnMediaEnded;
+                _wantsPlayback = true;
+                Player.Open(new Uri(tracks[_index], UriKind.Absolute));
+                Player.Play(); // the media-opened callback plays it again if this is too early
             }
             catch (Exception ex)
             {
+                LastError = ex.Message;
                 App.Logger.WriteLine("MusicPlayer::PlayCurrent", ex.Message);
             }
         }
@@ -159,11 +199,13 @@ namespace Bloxstrap.Utility
 
             if (IsPaused)
             {
+                _wantsPlayback = true;
                 Player.Play();
                 IsPaused = false;
             }
             else
             {
+                _wantsPlayback = false;
                 Player.Pause();
                 IsPaused = true;
             }
@@ -172,6 +214,8 @@ namespace Bloxstrap.Utility
         }
 
         public static bool IsPaused { get; private set; }
+
+        public static bool IsStarted => _started;
 
         /// <summary>Fades out and stops, used when Roblox is about to open.</summary>
         public static void FadeOutAndStop(TimeSpan duration)
@@ -183,6 +227,7 @@ namespace Bloxstrap.Utility
                 Player.Stop();
                 Player.Close();
                 _started = false;
+                _wantsPlayback = false;
                 IsPaused = false;
                 _index = -1;
                 RaiseChanged();
@@ -199,6 +244,7 @@ namespace Bloxstrap.Utility
             catch (Exception) { }
 
             _started = false;
+            _wantsPlayback = false;
             IsPaused = false;
             _index = -1;
             RaiseChanged();

@@ -12,8 +12,13 @@ namespace Bloxstrap.UI.Elements.Dialogs
         public MusicWindow()
         {
             InitializeComponent();
+
             Loaded += (_, _) => Refresh();
+            Bloxstrap.Utility.MusicPlayer.Changed += OnMusicChanged;
+            Closed += (_, _) => Bloxstrap.Utility.MusicPlayer.Changed -= OnMusicChanged;
         }
+
+        private void OnMusicChanged(object? sender, EventArgs e) => Dispatcher.Invoke(Refresh);
 
         private void Refresh()
         {
@@ -21,13 +26,46 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             _tracks = Bloxstrap.Utility.MusicPlayer.Tracks().ToList();
 
+            int selected = TrackList.SelectedIndex;
+
             TrackList.Items.Clear();
             foreach (string track in _tracks)
                 TrackList.Items.Add(Path.GetFileNameWithoutExtension(track));
 
+            if (selected >= 0 && selected < _tracks.Count)
+                TrackList.SelectedIndex = selected;
+
+            bool playing = Bloxstrap.Utility.MusicPlayer.IsPlaying && !Bloxstrap.Utility.MusicPlayer.IsPaused;
+            PlayPauseButton.Content = playing ? "Pause" : "Play";
+
+            string? error = Bloxstrap.Utility.MusicPlayer.LastError;
+            string? current = Bloxstrap.Utility.MusicPlayer.CurrentName;
+
+            NowPlayingText.Text = error is not null
+                ? "Problem: " + error
+                : current is not null ? "Playing: " + current : "Nothing playing";
+
             StatusText.Text = _tracks.Count == 0
                 ? "No tracks yet. Add MP3, WAV, M4A or FLAC files."
-                : $"{_tracks.Count} track(s). Playing: {Bloxstrap.Utility.MusicPlayer.CurrentName ?? "nothing"}.";
+                : $"{_tracks.Count} track(s).";
+        }
+
+        private void PlayPause_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tracks.Count == 0)
+            {
+                StatusText.Text = "Add a track first.";
+                return;
+            }
+
+            Bloxstrap.Utility.MusicPlayer.TogglePause();
+            Refresh();
+        }
+
+        private void Next_Click(object sender, RoutedEventArgs e)
+        {
+            Bloxstrap.Utility.MusicPlayer.Next();
+            Refresh();
         }
 
         private void Enable_Click(object sender, RoutedEventArgs e)

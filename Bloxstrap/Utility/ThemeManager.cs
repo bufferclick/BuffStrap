@@ -37,14 +37,42 @@ namespace Bloxstrap.Utility
 
         public static IReadOnlyList<LauncherTheme> Saved => App.Settings.Prop.Themes;
 
-        public static LauncherTheme? Find(string? name) =>
-            name is null ? null : Saved.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        /// <summary>
+        /// The look BuffStrap ships with. It is always in the list, always first,
+        /// and cannot be edited or removed: it is the way back to stock.
+        /// </summary>
+        public static LauncherTheme Default => Presets[0];
 
-        public static void ApplyByName(string? name) => Apply(Find(name));
+        public static IReadOnlyList<LauncherTheme> Presets { get; } = new[]
+        {
+            new LauncherTheme
+            {
+                Name = "Default",
+                AccentColor = "#A34D54",
+                BackgroundOpacity = 0.35
+            }
+        };
+
+        public static bool IsPreset(string? name) =>
+            name is not null && Presets.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        public static LauncherTheme? Find(string? name)
+        {
+            var preset = Presets.FirstOrDefault(x => x.Name.Equals(name ?? Default.Name, StringComparison.OrdinalIgnoreCase));
+            if (preset is not null)
+                return preset;
+
+            return name is null ? null : Saved.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static void ApplyByName(string? name) => Apply(Find(name) ?? Default);
 
         /// <summary>Applies a theme to the running app; null restores the default look.</summary>
         public static void Apply(LauncherTheme? theme)
         {
+            if (IsPreset(theme?.Name))
+                theme = Presets.First(x => x.Name.Equals(theme!.Name, StringComparison.OrdinalIgnoreCase));
+
             bool changed = App.Settings.Prop.ActiveThemeName != theme?.Name;
             Active = theme;
             App.Settings.Prop.ActiveThemeName = theme?.Name;
@@ -95,6 +123,18 @@ namespace Bloxstrap.Utility
             }
             catch (Exception) { }
 
+            SetAccent(accent);
+        }
+
+        /// <summary>Shows a colour while the picker is open, without saving anything.</summary>
+        public static void PreviewAccent(Color colour)
+        {
+            SetAccent(colour);
+            RefreshWindows();
+        }
+
+        private static void SetAccent(Color accent)
+        {
             AccentColor = accent;
 
             var brush = new SolidColorBrush(accent);
@@ -243,6 +283,10 @@ namespace Bloxstrap.Utility
         /// <summary>Adds or replaces a saved theme, keeping at most 15.</summary>
         public static bool Store(LauncherTheme theme)
         {
+            // The built-in presets are not stored, so they can never be overwritten.
+            if (IsPreset(theme.Name))
+                return false;
+
             var themes = App.Settings.Prop.Themes;
             int index = themes.FindIndex(x => x.Name.Equals(theme.Name, StringComparison.OrdinalIgnoreCase));
 
@@ -264,6 +308,9 @@ namespace Bloxstrap.Utility
 
         public static void Delete(LauncherTheme theme)
         {
+            if (IsPreset(theme.Name))
+                return;
+
             App.Settings.Prop.Themes.RemoveAll(x => x.Name.Equals(theme.Name, StringComparison.OrdinalIgnoreCase));
 
             if (App.Settings.Prop.ActiveThemeName?.Equals(theme.Name, StringComparison.OrdinalIgnoreCase) == true)

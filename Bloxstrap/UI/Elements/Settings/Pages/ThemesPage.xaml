@@ -2,12 +2,13 @@
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:controls="clr-namespace:Bloxstrap.UI.Elements.Controls"
       Title="Themes"
       Scrollable="True">
     <StackPanel Margin="0,0,14,14">
-        <TextBlock Text="Build your own look for BuffStrap and keep up to 15 of them. A theme can set the accent colour, a background image or GIF, the launcher icon and the font."
+        <TextBlock Text="Click a theme to use it straight away. You can keep up to 15 of your own; the built-in Default theme is always there and cannot be changed or deleted."
                    FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <TextBlock Text="Saved themes stay on this PC as plain settings. Only an exported .buffstrap file is encrypted, so a shared theme cannot be tampered with or carry anything executable."
+        <TextBlock Text="Your themes are saved on this PC as plain settings. Only an exported .buffstrap file is encrypted, so a theme you share with a friend cannot be tampered with."
                    FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
         <Grid Margin="0,18,0,0">
@@ -17,32 +18,69 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel>
-                <TextBlock Text="SAVED THEMES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <ListBox x:Name="ThemeList" Height="300" Margin="0,7,0,0" Background="Transparent"
+                <TextBlock Text="THEMES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <ListBox x:Name="ThemeList" Height="330" Margin="0,7,0,0" Background="Transparent"
                          BorderThickness="0" SelectionChanged="ThemeList_SelectionChanged"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Saved themes" />
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Themes">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid HorizontalAlignment="Stretch" Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Padding="6,1" CornerRadius="999" Margin="6,0,0,0"
+                                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                        Visibility="{Binding BadgeVisibility}" VerticalAlignment="Center">
+                                    <TextBlock Text="Built-in" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
                 <TextBlock x:Name="CountText" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <ui:Button Content="New theme" Icon="Add16" Margin="0,10,0,0" Click="New_Click" HorizontalAlignment="Left" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Margin="22,0,0,0">
+                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. It cannot be changed or deleted — use Save as new to keep a copy of your own."
+                           FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+
                 <TextBlock Text="THEME NAME" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <ui:TextBox x:Name="NameBox" Margin="0,7,0,0" PlaceholderText="My theme" AutomationProperties.Name="Theme name" />
 
                 <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Border x:Name="AccentSwatch" Width="30" Height="30" CornerRadius="7" Background="#FF4D68" />
-                    <ui:Button Content="Pick colour" Margin="10,0,0,0" Click="PickAccent_Click" />
+                    <Button x:Name="AccentButton" Padding="0" BorderThickness="0" Background="Transparent"
+                            ToolTip="Pick a colour" Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
+                        <Border x:Name="AccentSwatch" Width="32" Height="32" CornerRadius="8" Background="#A34D54" />
+                    </Button>
                     <TextBlock x:Name="AccentText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
+
+                <Popup x:Name="ColorPopup" AllowsTransparency="True" StaysOpen="False" Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=AccentButton}" HorizontalOffset="0" VerticalOffset="8">
+                    <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="9" Padding="12">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.3" />
+                        </Border.Effect>
+                        <controls:ColorPicker x:Name="Picker" ColorChanged="Picker_ColorChanged" />
+                    </Border>
+                </Popup>
 
                 <TextBlock Text="BACKGROUND (IMAGE OR GIF)" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <ui:Button Content="Choose image" Click="PickBackground_Click" />
                     <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearBackground_Click" />
                     <TextBlock x:Name="BackgroundText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="240"
+                               TextTrimming="CharacterEllipsis" MaxWidth="220"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
@@ -59,21 +97,27 @@
                     <ui:Button Content="Choose icon" Click="PickIcon_Click" />
                     <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearIcon_Click" />
                     <TextBlock x:Name="IconText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="240"
+                               TextTrimming="CharacterEllipsis" MaxWidth="220"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
                 <TextBlock Text="FONT" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <ComboBox x:Name="FontBox" Width="240" IsEditable="False" AutomationProperties.Name="Font" />
+                    <ComboBox x:Name="FontBox" Width="240" IsEditable="False" MaxDropDownHeight="320"
+                              AutomationProperties.Name="Font" SelectionChanged="FontBox_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="14" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
                     <ui:Button Content="Import font file" Margin="10,0,0,0" Click="PickFont_Click" />
                 </StackPanel>
                 <TextBlock x:Name="FontText" Margin="0,6,0,0" FontSize="12" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
                 <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                    <ui:Button Content="Apply" Appearance="Primary" Click="Apply_Click" />
-                    <ui:Button Content="Save as new" Margin="8,0,0,0" Click="SaveAs_Click" />
+                    <ui:Button Content="Save as new" Appearance="Primary" Click="SaveAs_Click" />
                     <ui:Button Content="Update saved" Margin="8,0,0,0" Click="Update_Click" />
                     <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
                 </StackPanel>
