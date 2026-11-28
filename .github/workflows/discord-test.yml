@@ -1,7 +1,10 @@
 name: Discord test
 
-# Manual only. Sends the same announcement the release workflow sends, so the
-# webhook secrets can be checked without cutting a new version.
+# Manual only. Sends the same Components V2 announcement the release workflow
+# sends, so the webhook secrets can be checked without cutting a new version.
+# The result is reported as a notice or an error annotation, including the
+# message id Discord hands back, so "did it actually send?" has an answer.
+
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +19,7 @@ on:
       tag:
         description: Version tag to show in the message
         required: true
-        default: v1.0.6-alpha.1
+        default: v1.8.1-alpha.1
 
 jobs:
   notify:
@@ -29,23 +32,55 @@ jobs:
           ALPHA_WEBHOOK: ${{ secrets.DISCORD_ALPHA_WEBHOOK }}
           STABLE_WEBHOOK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
         run: |
+          set -u
+
+          echo "Alpha webhook secret: $([ -n "$ALPHA_WEBHOOK" ] && echo present || echo missing)"
+          echo "Stable webhook secret: $([ -n "$STABLE_WEBHOOK" ] && echo present || echo missing)"
+
           if [ "$TARGET" = "alpha" ]; then
-            if [ -z "$ALPHA_WEBHOOK" ]; then
-              echo "DISCORD_ALPHA_WEBHOOK is not set." >&2
-              exit 1
-            fi
-            body=$(jq -n --arg tag "$TAG" \
-              '{username: "BuffStrap", content: ("<@&1575803182431342686> **New alpha version available: " + $tag + "**\nHead to https://buff.is-cool.dev/alpha/"), allowed_mentions: {roles: ["1575803182431342686"]}}')
             webhook="$ALPHA_WEBHOOK"
+            secret="DISCORD_ALPHA_WEBHOOK"
           else
-            if [ -z "$STABLE_WEBHOOK" ]; then
-              echo "DISCORD_STABLE_WEBHOOK is not set." >&2
-              exit 1
-            fi
-            body=$(jq -n --arg tag "$TAG" \
-              '{username: "BuffStrap", content: ("**BuffStrap " + $tag + " is out.**\nDownload: https://github.com/bufferclick/BuffStrap/releases/tag/" + $tag + "\nOr use the site: https://buff.is-cool.dev")}')
             webhook="$STABLE_WEBHOOK"
+            secret="DISCORD_STABLE_WEBHOOK"
           fi
 
-          echo "Posting the $TARGET announcement for $TAG..."
-          curl -sS -f -H "Content-Type: application/json" -d "$body" "$webhook" -o /dev/null -w "Discord answered %{http_code}\n"
+          if [ -z "$webhook" ]; then
+            echo "::error title=Discord::The $secret secret is not set, so nothing can be sent. Add it in Settings -> Secrets and variables -> Actions."
+            exit 0
+          fi
+
+          page="https://buff.is-cool.dev/alpha/3c4d938c539ddcb53c84db0ea9ef9750/"
+          zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
+
+          body=$(jq -n --arg tag "$TAG" --arg page "$page" --arg zip "$zip" \
+            --arg changes "- Components V2 test message\n- Nothing here changes your install" \
+            '{username: "BuffStrap", flags: 32768,
+              allowed_mentions: {roles: ["1575803182431342686"]},
+              components: [{type: 17, accent_color: 10702164, components: [
+                {type: 10, content: ("## New alpha: " + $tag + "\n<@&1575803182431342686> A new test build is ready for you.")},
+                {type: 14, divider: true, spacing: 1},
+                {type: 10, content: ("**Changelog**\n" + $changes)},
+                {type: 14, divider: true, spacing: 1},
+                {type: 10, content: "-# Pre-release build: unzip it and run BuffStrap.exe. Setup and the updater only ever install stable releases."},
+                {type: 1, components: [
+                  {type: 2, style: 5, label: "This build", url: $page},
+                  {type: 2, style: 5, label: "Download zip", url: $zip}
+                ]}
+              ]}]}')
+
+          sep="?"
+          case "$webhook" in *\?*) sep="&" ;; esac
+
+          response=$(curl -sS -X POST -H "Content-Type: application/json" \
+            -d "$body" -w '\n%{http_code}' "${webhook}${sep}wait=true" || true)
+
+          code=$(printf '%s' "$response" | tail -n 1)
+          json=$(printf '%s' "$response" | sed '$d')
+
+          if [ "$code" = "200" ]; then
+            echo "::notice title=Discord::Sent to the $TARGET channel, message id $(printf '%s' "$json" | jq -r '.id // "unknown"')."
+          else
+            echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
+            exit 1
+          fi
