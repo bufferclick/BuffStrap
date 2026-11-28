@@ -1,4 +1,30 @@
 {
   "updated": "auto",
-  "testers": []
+  "testers": [
+    {
+      "name": "1One",
+      "avatar": "https://cdn.discordapp.com/avatars/903589851671166986/f4fc6d715317cbd1770d0b1c22f11f39.png?size=64",
+      "url": "https://discord.com/users/903589851671166986"
+    },
+    {
+      "name": "gus but christmas",
+      "avatar": "https://cdn.discordapp.com/avatars/1476872465958567956/8d75f3cb2ab8d2dbf70aade02c96efe0.png?size=64",
+      "url": "https://discord.com/users/1476872465958567956"
+    },
+    {
+      "name": "Hunain",
+      "avatar": "https://cdn.discordapp.com/avatars/1203665562501382175/e6e6c1a9a98a01a40aab7bef8486ad62.png?size=64",
+      "url": "https://discord.com/users/1203665562501382175"
+    },
+    {
+      "name": "Qxie",
+      "avatar": "https://cdn.discordapp.com/avatars/1453837005736644680/8470bf99d86d54e513268dddf43943c4.png?size=64",
+      "url": "https://discord.com/users/1453837005736644680"
+    },
+    {
+      "name": "zukiGog",
+      "avatar": "https://cdn.discordapp.com/avatars/812239933649322004/41c346f951ad54ac7e2c80fb764d5e57.png?size=64",
+      "url": "https://discord.com/users/812239933649322004"
+    }
+  ]
 }
