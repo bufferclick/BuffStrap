@@ -35,9 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${BOT_TOKEN:-}" ]; then
-            echo "DISCORD_BOT_TOKEN is not configured, keeping the current list."
+            echo "::warning title=Tester credits::The DISCORD_BOT_TOKEN secret is missing, so the tester list was not refreshed. Add it in Settings -> Secrets and variables -> Actions."
             exit 0
           fi
+
           python3 site/tools/fetch_testers.py
 
       - name: Commit the list
