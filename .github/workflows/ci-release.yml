@@ -171,7 +171,7 @@ jobs:
           sep="?"
           case "$WEBHOOK" in *\?*) sep="&" ;; esac
           response=$(curl -sS -X POST -H "Content-Type: application/json" -d "$body" \
-            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true" || true)
+            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true&with_components=true" || true)
           code=$(printf '%s' "$response" | tail -n 1)
           json=$(printf '%s' "$response" | sed '$d')
           if [ "$code" = "200" ]; then
@@ -293,7 +293,7 @@ jobs:
           sep="?"
           case "$WEBHOOK" in *\?*) sep="&" ;; esac
           response=$(curl -sS -X POST -H "Content-Type: application/json" -d "$body" \
-            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true" || true)
+            -w '\n%{http_code}' "${WEBHOOK}${sep}wait=true&with_components=true" || true)
           code=$(printf '%s' "$response" | tail -n 1)
           json=$(printf '%s' "$response" | sed '$d')
           if [ "$code" = "200" ]; then
