@@ -105,6 +105,7 @@ jobs:
             exit 0
           fi
 
-          shape=$(printf '%s' "$json" | jq -r '.[0] | "id=\(.id) flags=\(.flags) component_types=[\([.components[].type] | join(","))] embeds=\((.embeds // []) | length) content_length=\((.content // "") | length)"')
+          shape=$(printf '%s' "$json" | jq -r '.[0] | "id=\(.id) flags=\(.flags) top_level=\((.components // []) | length) container_children=\(((.components[0].components) // []) | length) types=[\([(.components // [])[].type] | join(","))] embeds=\((.embeds // []) | length) content_length=\((.content // "") | length)"')
+          printf '%s' "$json" | jq -c '.[0].components' | head -c 600
           echo "Newest message: $shape"
           echo "::notice title=Discord::Newest message in the channel: $shape"
