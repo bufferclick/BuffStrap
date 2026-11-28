@@ -315,6 +315,11 @@ namespace Bloxstrap
 
                 Locale.Set(Settings.Prop.Locale);
 
+                // Launcher music belongs to the process, not a window, so opening
+                // settings or accounts never interrupts it.
+                if (!LaunchSettings.UninstallFlag.Active && !LaunchSettings.WatcherFlag.Active)
+                    MusicPlayer.StartIfEnabled();
+
                 if (!LaunchSettings.BypassUpdateCheck)
                     Installer.HandleUpgrade();
 

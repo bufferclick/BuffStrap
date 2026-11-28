@@ -52,7 +52,7 @@ Roblox does not use Windows cursor schemes: it draws its pointer from a single i
 
 Two libraries are built in: **Roblox PNG packs** (Sweezy's Roblox collection, 64×64 transparent PNGs, imported untouched) and **Windows cursors** (rw-designer schemes, converted as described).
 
-Choosing a set writes that texture **immediately** into the mods folder and into every installed Roblox client it can find — BuffStrap's own `Versions` folder, the stock `%LocalAppData%\Roblox\Versions` install, and a static directory if one is configured — because Roblox reads the texture from whichever client actually starts. The original files are kept under `%LocalAppData%\BuffStrap\CursorBackup`, so choosing **None** really puts Roblox's own pointer back. The set is re-applied on every launch in case an update or repair restored the stock texture. **Check** re-applies it and reports exactly which folders hold which version of the texture, whether Roblox is still running, and which program handles `roblox-player:` links.
+Choosing a set writes that texture **immediately** into the mods folder and into every installed Roblox client it can find — BuffStrap's own `Versions` folder, the stock `%LocalAppData%\Roblox\Versions` install, and a static directory if one is configured — because Roblox reads the texture from whichever client actually starts. The original files are kept under `%LocalAppData%\BuffStrap\CursorBackup`, so choosing the **None - Roblox default** entry really puts Roblox's own pointer back. The set is re-applied on every launch in case an update or repair restored the stock texture. **Check** re-applies it and reports exactly which folders hold which version of the texture, whether Roblox is still running, and which program handles `roblox-player:` links.
 
 Other cursor states in a set (text, hand, resize, busy) have no Roblox equivalent, so the pointer stays one image. The built-in 2006/2013 presets write the same image, so whichever you choose last wins.
 
@@ -63,6 +63,14 @@ Only import cursor sets you are allowed to use; the set's licence is in its own 
 BuffStrap's existing Roblox light/dark setting is retained. Set it to **Default** to leave Roblox's own theme selection alone, including any curated themes Roblox makes available to your account. Roblox's [desktop theme settings](https://en.help.roblox.com/hc/en-us/articles/360022922852-Changing-Your-App-Theme-Light-Dark-and-System) do not document an API for arbitrary custom themes. Custom bootstrapper themes affect BuffStrap's launch window only.
 
 We also investigated non-launcher options. **Mods** can override some local files such as cursors, sounds or fonts; their effect depends on the current Roblox version and does not uniformly recolor the menus of every experience. A separate, non-injecting screen overlay could tint the whole image, but it cannot selectively restyle Roblox controls and may not appear over full-screen windows. Injected shaders or code can modify the running client; Roblox [warns that modified clients can lead to enforcement](https://devforum.roblox.com/t/an-update-on-automated-action-against-modified-clients/3640609). BuffStrap does not inject such code or promise that third-party overlays are approved. Experience creators can style UI they control in [Roblox Studio](https://create.roblox.com/docs/ui/styling), which is different from changing other people's games.
+
+## Launcher music
+
+Add music from the launch menu (the note button next to Play/Pause, or the music library). Files are copied into `%LocalAppData%\BuffStrap\Music`, so the originals stay where they are. Tracks loop in playlist order, fade in when BuffStrap opens, fade out when Roblox launches, and stop when BuffStrap closes. Opening settings or the account manager never interrupts playback, because the player belongs to the process rather than a window. The volume slider is remembered between sessions.
+
+## Alpha links
+
+Each alpha build is published at its own link, `https://buff.is-cool.dev/alpha/<32 characters>/`, generated from the tag when the build is released (see the `Publish this build's own page` step). `/alpha/` itself is only an explanation page: every release has its own URL so a shared link never silently changes which build it points at. The Discord announcement links to the build's own page.
 
 ## Alpha builds and factory reset
 
