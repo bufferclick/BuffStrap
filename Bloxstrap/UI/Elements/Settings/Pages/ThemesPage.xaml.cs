@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.UI.Elements.Settings.Pages
 {
@@ -28,7 +29,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             public string Name { get; set; } = "";
             public string? Source { get; set; }
-            public FontFamily? Family { get; set; }
+            public MediaFont? Family { get; set; }
         }
 
         private LauncherTheme _draft = new();
