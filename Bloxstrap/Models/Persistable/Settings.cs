@@ -33,6 +33,10 @@ namespace Bloxstrap.Models.Persistable
         public bool WPFSoftwareRender { get; set; } = false;
         public bool EnableAnalytics { get; set; } = false;
 
+        // launcher appearance
+        public List<LauncherTheme> Themes { get; set; } = new();
+        public string? ActiveThemeName { get; set; } = null;
+
         // launcher music
         public bool MusicEnabled { get; set; } = false;
         public int MusicVolume { get; set; } = 35;

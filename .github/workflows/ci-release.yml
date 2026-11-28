@@ -246,5 +246,5 @@ jobs:
             changes=$(git log -1 --pretty='- %s')
           fi
           body=$(jq -n --arg tag "$TAG" --arg page "$page" --arg changes "$changes" \
-            '{username: "BuffStrap", content: ("<@&1575803182431342686> **New alpha version available: " + $tag + "**\n\n**Changelog**\n" + $changes + "\n\nThis build: " + $page + "\nAll builds: https://buff.is-cool.dev/alpha/"), allowed_mentions: {roles: ["1575803182431342686"]}}')
+            '{username: "BuffStrap", content: ("<@&1575803182431342686> **New alpha version available: " + $tag + "**\n\n**Changelog**\n" + $changes + "\n\nThis build: " + $page), allowed_mentions: {roles: ["1575803182431342686"]}}')
           curl -sS -f -H "Content-Type: application/json" -d "$body" "$WEBHOOK"
