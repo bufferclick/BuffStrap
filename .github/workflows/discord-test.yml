@@ -92,8 +92,40 @@ jobs:
           json=$(printf '%s' "$response" | sed '$d')
 
           if [ "$code" = "200" ]; then
-            echo "::notice title=Discord::Sent to the $TARGET channel, message id $(printf '%s' "$json" | jq -r '.id // "unknown"')."
+            id=$(printf '%s' "$json" | jq -r '.id // "unknown"')
+            echo "::notice title=Discord::Sent to the $TARGET channel, message id $id."
+            echo "SENT_ID=$id" >> "$GITHUB_ENV"
           else
             echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
             exit 1
           fi
+
+      # Reads the message back with the bot, so the shape Discord actually stored
+      # (flag 32768, container, no embeds) can be observed rather than assumed.
+      - name: Inspect what Discord stored
+        env:
+          BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -u
+
+          if [ -z "${BOT_TOKEN:-}" ]; then
+            echo "::warning title=Discord::DISCORD_BOT_TOKEN is not set, so the message cannot be read back."
+            exit 0
+          fi
+
+          if [ "$TARGET" = "alpha" ]; then channel="1575894301030875256"; else channel="1575793756391743610"; fi
+
+          response=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bot $BOT_TOKEN" \
+            "https://discord.com/api/v10/channels/$channel/messages?limit=1")
+          code=$(printf '%s' "$response" | tail -n1)
+          json=$(printf '%s' "$response" | sed '$d')
+
+          if [ "$code" != "200" ]; then
+            echo "::warning title=Discord::Could not read the channel back (HTTP $code): $(printf '%s' "$json" | head -c 300)"
+            exit 0
+          fi
+
+          shape=$(printf '%s' "$json" | jq -r '.[0] | "id=\(.id) flags=\(.flags) component_types=[\([.components[].type] | join(","))] embeds=\((.embeds // []) | length) content_length=\((.content // "") | length)"')
+          echo "Newest message: $shape"
+          echo "::notice title=Discord::Newest message in the channel: $shape"
