@@ -35,14 +35,18 @@ namespace Bloxstrap.UI.Elements.Base
             const int customThemeIndex = 2; // index for CustomTheme merged dictionary
 
             _themeService.SetTheme(App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
-            // Use the same restrained red in both themes instead of the Windows blue accent.
-            Wpf.Ui.Appearance.Accent.Apply(Color.FromRgb(0xA3, 0x4D, 0x54),
+            // Use the same restrained red in both themes instead of the Windows blue accent,
+            // unless a saved theme has picked its own colour.
+            Wpf.Ui.Appearance.Accent.Apply(Bloxstrap.Utility.ThemeManager.AccentColor,
                 App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
 
             // there doesn't seem to be a way to query the name for merged dictionaries
             var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/UI/Style/{Enum.GetName(App.Settings.Prop.Theme.GetFinal())}.xaml") };
 
-            this.Resources["MainWindowBackgroundBrush"] = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+            // A saved theme can put an image or GIF behind everything; otherwise the
+            // window keeps its transparent backdrop.
+            this.Resources["MainWindowBackgroundBrush"] = Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush
+                ?? new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
 
             //if (App.Settings.Prop.UseAcrylicBackground && useAcrylic)
             //{

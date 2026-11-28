@@ -68,6 +68,17 @@ We also investigated non-launcher options. **Mods** can override some local file
 
 Add music from the launch menu (the note button next to Play/Pause, or the music library). Files are copied into `%LocalAppData%\BuffStrap\Music`, so the originals stay where they are. Tracks loop in playlist order, fade in when BuffStrap opens, fade out when Roblox launches, and stop when BuffStrap closes. Opening settings or the account manager never interrupts playback, because the player belongs to the process rather than a window. The volume slider is remembered between sessions.
 
+## Launcher themes
+
+Settings → Themes saves the launcher's own look: accent colour, a background image or GIF, the
+window icon and a font. You can keep up to 15 saved themes and switch between them whenever you
+like. They live in the local settings as plain values, so nothing is hidden from you.
+
+**Export** writes a theme to a single `.buffstrap` file with AES-256 encryption and an integrity
+check, so a theme can be shared without being edited on the way. **Import** verifies that check
+before it reads anything, and only accepts the theme fields and image or font bytes it expects,
+so a shared theme can never run code. Importing keeps the files inside BuffStrap's own folder.
+
 ## Alpha links
 
 Each alpha build is published at its own link, `https://buff.is-cool.dev/alpha/<32 characters>/`, generated from the tag when the build is released (see the `Publish this build's own page` step). `/alpha/` itself is only an explanation page: every release has its own URL so a shared link never silently changes which build it points at. The Discord announcement links to the build's own page.

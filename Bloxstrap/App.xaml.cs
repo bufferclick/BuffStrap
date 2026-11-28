@@ -315,6 +315,9 @@ namespace Bloxstrap
 
                 Locale.Set(Settings.Prop.Locale);
 
+                // Saved appearance comes back on every start.
+                ThemeManager.ApplyByName(Settings.Prop.ActiveThemeName);
+
                 // Launcher music belongs to the process, not a window, so opening
                 // settings or accounts never interrupts it.
                 if (!LaunchSettings.UninstallFlag.Active && !LaunchSettings.WatcherFlag.Active)
