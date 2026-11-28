@@ -67,7 +67,9 @@ def main() -> None:
         json.dump({"updated": "auto", "testers": testers[:100]}, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
 
-    print(f"{min(len(testers), 100)} tester(s) written.")
+    count = min(len(testers), 100)
+    print(f"{count} tester(s) written.")
+    print(f"::notice title=Tester credits::{count} member(s) hold the tester role in {guild}.")
 
 
 if __name__ == "__main__":
