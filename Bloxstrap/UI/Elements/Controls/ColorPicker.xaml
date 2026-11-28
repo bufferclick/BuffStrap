@@ -1,0 +1,66 @@
+<UserControl x:Class="Bloxstrap.UI.Elements.Controls.ColorPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             Width="248">
+    <StackPanel>
+        <!-- Saturation across, brightness down: the square everyone expects. -->
+        <Border x:Name="Spectrum" Height="132" CornerRadius="7" ClipToBounds="True" Cursor="Cross"
+                MouseLeftButtonDown="Spectrum_Down" MouseMove="Spectrum_Move"
+                MouseLeftButtonUp="Spectrum_Up" MouseLeave="Spectrum_Leave">
+            <Grid>
+                <Border x:Name="HueLayer" CornerRadius="7" />
+                <Border CornerRadius="7">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#FFFFFFFF" Offset="0" />
+                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border CornerRadius="7">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00000000" Offset="0" />
+                            <GradientStop Color="#FF000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Canvas>
+                    <Ellipse x:Name="CursorDot" Width="13" Height="13" Stroke="White" StrokeThickness="2"
+                             IsHitTestVisible="False" />
+                </Canvas>
+            </Grid>
+        </Border>
+
+        <!-- Hue -->
+        <Border x:Name="HueBar" Height="12" CornerRadius="6" Margin="0,12,0,0" Cursor="Hand"
+                MouseLeftButtonDown="Hue_Down" MouseMove="Hue_Move"
+                MouseLeftButtonUp="Hue_Up" MouseLeave="Hue_Leave">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#FF0000" Offset="0" />
+                    <GradientStop Color="#FFFF00" Offset="0.17" />
+                    <GradientStop Color="#00FF00" Offset="0.33" />
+                    <GradientStop Color="#00FFFF" Offset="0.5" />
+                    <GradientStop Color="#0000FF" Offset="0.67" />
+                    <GradientStop Color="#FF00FF" Offset="0.83" />
+                    <GradientStop Color="#FF0000" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ui:TextBox x:Name="HexBox" PlaceholderText="#A34D54" MaxLength="7"
+                        KeyDown="Hex_KeyDown" LostFocus="Hex_LostFocus" AutomationProperties.Name="Hex colour" />
+            <Border x:Name="Preview" Grid.Column="1" Width="34" Height="34" Margin="8,0,0,0"
+                    CornerRadius="7" Background="#A34D54" />
+        </Grid>
+
+        <WrapPanel x:Name="Swatches" Margin="0,12,0,0" />
+    </StackPanel>
+</UserControl>

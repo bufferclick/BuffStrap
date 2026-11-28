@@ -71,8 +71,10 @@ Add music from the launch menu (the note button next to Play/Pause, or the music
 ## Launcher themes
 
 Settings → Themes saves the launcher's own look: accent colour, a background image or GIF, the
-window icon and a font. You can keep up to 15 saved themes and switch between them whenever you
-like. They live in the local settings as plain values, so nothing is hidden from you.
+window icon and a font. Click a theme and it applies straight away. A built-in **Default** theme is
+always at the top of the list and cannot be edited or deleted, so there is always a way back to
+how BuffStrap ships. You can keep up to 15 themes of your own; they live in the local settings as
+plain values, so nothing is hidden from you.
 
 **Export** writes a theme to a single `.buffstrap` file with AES-256 encryption and an integrity
 check, so a theme can be shared without being edited on the way. **Import** verifies that check
