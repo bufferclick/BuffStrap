@@ -96,6 +96,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             if (_loading || ThemeList.SelectedItem is not ThemeEntry entry) return;
 
+            // Anything pending belongs to the theme being left behind.
+            _saveTimer.Stop();
+
             _isPreset = entry.IsPreset;
             _savedName = entry.IsPreset ? null : entry.Name;
 
@@ -204,6 +207,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private void New_Click(object sender, RoutedEventArgs e)
         {
+            _saveTimer.Stop();
             _isPreset = false;
             _savedName = null;
             _draft = new LauncherTheme { Name = NextName() };
