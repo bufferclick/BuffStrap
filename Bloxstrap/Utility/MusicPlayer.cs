@@ -42,6 +42,12 @@ namespace Bloxstrap.Utility
         public static string? LastError { get; private set; }
 
         public static bool IsPlaying => State == MusicState.Playing;
+
+        /// <summary>True when this PC cannot decode audio until a Windows feature is added.</summary>
+        public static bool NeedsMediaPlayer => !WindowsMedia.IsAvailable();
+
+        /// <summary>Installs the missing Windows media feature. Returns false if cancelled.</summary>
+        public static bool InstallMediaPlayer() => WindowsMedia.StartInstall();
         public static bool IsPaused => State == MusicState.Paused;
         public static bool IsStarted => State != MusicState.Stopped;
 
@@ -276,6 +282,13 @@ namespace Bloxstrap.Utility
         {
             LastError = e.ErrorException?.Message ?? "That track could not be played.";
             App.Logger.WriteLine("MusicPlayer::MediaFailed", e.ErrorException?.ToString() ?? LastError);
+
+            // The one failure worth naming: the decoder itself is missing.
+            if (LastError.Contains("Media Player", StringComparison.OrdinalIgnoreCase))
+            {
+                WindowsMedia.MarkMissing();
+                LastError = WindowsMedia.ExplainMissing();
+            }
 
             // One broken file should not silence the playlist.
             if (_wantPlay && Playlist().Count > 1)

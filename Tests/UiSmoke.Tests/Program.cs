@@ -116,6 +116,25 @@ internal static class Program
             var shortcutDialog = new FavoriteShortcutWindow();
             var repair = new RepairWindow();
             var updates = new UpdateCenterPage();
+
+            // A saved theme plus the pages that read it, exactly as the owner had
+            // them when the Themes tab threw: the settings window builds the page,
+            // and the page reads the theme at load.
+            App.Settings.Prop.Themes = new List<Bloxstrap.Models.Persistable.LauncherTheme>
+            {
+                new() { Name = "Smoke theme", AccentColor = "#3366CC", BackgroundOpacity = 0.5 },
+                new() { Name = "Smoke gradient", AccentColor = "#22AA66", ButtonStartColor = "#22AA66", ButtonEndColor = "#1166AA", PanelColor = "#181818" }
+            };
+            App.Settings.Prop.ActiveThemeName = "Smoke theme";
+
+            var themesPage = new ThemesPage();
+            themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
+
+            var musicWindow = new MusicWindow();
+            musicWindow.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, musicWindow));
+
+            Assert(themesPage.Content is not null && musicWindow.Content is not null,
+                "The themes page or the music window failed to load its content.");
             Assert(menu.Content is not null && accounts.Content is not null && login.Content is not null && editor.Content is not null && shortcutDialog.Content is not null && repair.Content is not null && updates.Content is not null,
                 "A window or page failed to load its content.");
             var list = (ItemsControl)favorites.FindName("GamesList");

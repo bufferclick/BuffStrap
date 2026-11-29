@@ -41,6 +41,14 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             PlayPauseButton.Content = MusicPlayer.IsPlaying ? "Pause" : "Play";
 
+            // The decoder is a Windows feature, so the fix belongs here rather than
+            // in a log file the player never sees.
+            bool needsMedia = MusicPlayer.NeedsMediaPlayer;
+            MediaWarning.Visibility = needsMedia ? Visibility.Visible : Visibility.Collapsed;
+            MediaWarningText.Text = needsMedia
+                ? WindowsMedia.ExplainMissing()
+                : string.Empty;
+
             string? error = MusicPlayer.LastError;
             string? current = MusicPlayer.CurrentName;
 
@@ -171,6 +179,17 @@ namespace Bloxstrap.UI.Elements.Dialogs
             {
                 App.Logger.WriteLine("MusicWindow::Folder", ex.Message);
             }
+        }
+
+        private void InstallMedia_Click(object sender, RoutedEventArgs e)
+        {
+            if (!MusicPlayer.InstallMediaPlayer())
+            {
+                NowPlayingText.Text = "The Windows install was cancelled or refused.";
+                return;
+            }
+
+            NowPlayingText.Text = "Windows is adding Media Player in the window that just opened. Restart BuffStrap when it finishes.";
         }
 
         private void Done_Click(object sender, RoutedEventArgs e) => Close();
