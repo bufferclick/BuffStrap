@@ -6,9 +6,10 @@ name: Tester credits
 
 on:
   schedule:
-    # A few times a day, so someone joining or leaving the tester role shows up
-    # without anyone having to do anything.
-    - cron: "23 */6 * * *"
+    # Every fifteen minutes, so a tester added or removed in Discord shows up on
+    # the site without anyone having to do anything. GitHub may start scheduled
+    # runs a little late during busy periods.
+    - cron: "*/15 * * * *"
   workflow_dispatch:
   release:
     types: [published]
@@ -56,4 +57,18 @@ jobs:
             exit 0
           fi
           git commit -m "site: refresh the alpha tester credits"
-          git push origin HEAD:main
+
+          # Another commit (an alpha page, usually) can land at the same moment,
+          # so replay on top of it instead of dropping the update.
+          for attempt in 1 2 3; do
+            git fetch -q origin main
+            git rebase -q origin/main || { git rebase --abort || true; sleep 5; continue; }
+            if git push -q origin HEAD:main; then
+              echo "Tester credits pushed on attempt $attempt."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "::error title=Tester credits::Could not push the refreshed list after three attempts."
+          exit 1
