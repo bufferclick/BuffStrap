@@ -56,7 +56,6 @@ jq -n \
     embeds: [],
     components: [{
       type: 17,
-      accent_color: 10702164,
       components: (
         (if $mention == "" then [] else [{type: 10, content: $mention}] end) + [
           {type: 10, content: ("## BuffStrap " + $tag + "\n" + $blurb)},

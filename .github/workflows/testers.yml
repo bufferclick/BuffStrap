@@ -6,10 +6,10 @@ name: Tester credits
 
 on:
   schedule:
-    # Every fifteen minutes, so a tester added or removed in Discord shows up on
-    # the site without anyone having to do anything. GitHub may start scheduled
-    # runs a little late during busy periods.
-    - cron: "*/15 * * * *"
+    # Every five minutes, the shortest interval GitHub offers, so a tester added
+    # or removed in Discord reaches the site without anyone doing anything.
+    # Scheduled runs can start a little late when GitHub is busy.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
   release:
     types: [published]
