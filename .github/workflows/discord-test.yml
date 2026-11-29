@@ -64,6 +64,17 @@ jobs:
           id=$(printf '%s' "$TAG" | sha256sum | cut -c1-32)
           page="https://buff.is-cool.dev/alpha/$id/"
 
+          # This workflow only exists to repair a card. A build that has already
+          # been announced is never announced again, unless its old card is being
+          # deleted in the same run.
+          if jq -e --arg t "$TAG" 'has($t)' site/data/announced.json >/dev/null 2>&1; then
+            if [ -z "${DELETE_ID:-}" ]; then
+              echo "::error title=Discord::$TAG was already announced (message $(jq -r --arg t "$TAG" '.[$t]' site/data/announced.json)). Pass that message id as delete_id to replace the card; nothing was sent."
+              exit 0
+            fi
+            echo "$TAG was already announced; replacing that card."
+          fi
+
           # A webhook may delete the messages it posted itself, which is how a card
           # with the wrong content is replaced instead of piling up.
           if [ -n "${DELETE_ID:-}" ]; then
@@ -90,6 +101,14 @@ jobs:
             id=$(printf '%s' "$json" | jq -r '.id // "unknown"')
             echo "::notice title=Discord::Sent to the $TARGET channel, message id $id."
             echo "SENT_ID=$id" >> "$GITHUB_ENV"
+
+            jq --arg t "$TAG" --arg id "$id" '.[$t] = $id' site/data/announced.json > /tmp/announced.json \
+              && mv /tmp/announced.json site/data/announced.json
+            git config user.name "BuffStrap builds"
+            git config user.email "builds@buff.is-cool.dev"
+            git add site/data/announced.json
+            git commit -m "Record the $TAG announcement" || true
+            git push origin HEAD:main || echo "::warning title=Discord::Sent, but the record could not be pushed."
           else
             echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
             exit 1

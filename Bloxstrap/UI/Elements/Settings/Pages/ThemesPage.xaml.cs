@@ -198,7 +198,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private void Opacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_loading) return;
+            // The slider raises this while the XAML is still being read, before the
+            // label that shows the value exists.
+            if (_loading || OpacityText is null) return;
 
             _draft.BackgroundOpacity = e.NewValue;
             OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";

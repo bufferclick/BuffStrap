@@ -239,6 +239,14 @@ jobs:
           FALLBACK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
           TAG: ${{ github.ref_name }}
         run: |
+          # One announcement per build, ever. The tag is recorded in
+          # site/data/announced.json, so re-running this workflow cannot post the
+          # same update a second time.
+          if jq -e --arg t "$TAG" 'has($t)' site/data/announced.json >/dev/null 2>&1; then
+            echo "::notice title=Discord::$TAG was already announced, so nothing was sent."
+            exit 0
+          fi
+
           if [ -z "$WEBHOOK" ]; then
             if [ -z "$FALLBACK" ]; then
               echo "::error title=Discord::Neither DISCORD_ALPHA_WEBHOOK nor DISCORD_STABLE_WEBHOOK is set, so no alpha announcement was sent."
@@ -258,7 +266,16 @@ jobs:
           code=$(printf '%s' "$response" | tail -n 1)
           json=$(printf '%s' "$response" | sed '$d')
           if [ "$code" = "200" ]; then
-            echo "::notice title=Discord::Alpha announcement sent, message id $(printf '%s' "$json" | jq -r '.id // "unknown"')."
+            id=$(printf '%s' "$json" | jq -r '.id // "unknown"')
+            echo "::notice title=Discord::Alpha announcement sent, message id $id."
+
+            jq --arg t "$TAG" --arg id "$id" '.[$t] = $id' site/data/announced.json > /tmp/announced.json \
+              && mv /tmp/announced.json site/data/announced.json
+            git config user.name "BuffStrap builds"
+            git config user.email "builds@buff.is-cool.dev"
+            git add site/data/announced.json
+            git commit -m "Record the $TAG announcement"
+            git push origin HEAD:main || echo "::warning title=Discord::The announcement was sent but the record could not be pushed."
           else
             echo "::error title=Discord::Discord answered HTTP $code: $(printf '%s' "$json" | head -c 400)"
           fi
