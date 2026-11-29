@@ -11,8 +11,8 @@ tag="${2:?tag required}"
 primary="${3:?url required}"
 zip="${4:-}"
 
-# Changelog: everything since the previous tag, as green "+ " lines in an ANSI
-# code block, the way a changelog is usually shown in Discord.
+# Changelog: everything since the previous tag, one "+ " line each in a diff
+# code block, which Discord colours green.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
 if [ -n "$previous" ]; then
   raw=$(git log --no-merges --pretty='%s' "${previous}..${tag}" | head -12)
@@ -20,22 +20,13 @@ else
   raw=$(git log -1 --pretty='%s')
 fi
 
-esc=$(printf '\033')
-changes=$(printf '%s\n' "$raw" | sed "s/^/${esc}[0;32m+${esc}[0m /")
-
-# The Roblox client the build runs against. If the lookup fails, say so rather
-# than invent a version.
-roblox=$(curl -fsS --max-time 10 https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer 2>/dev/null \
-  | jq -r '.clientVersionUpload // empty' || true)
-if [ -z "${roblox:-}" ]; then
-  roblox="not reported"
-fi
+changes=$(printf '%s\n' "$raw" | sed 's/^/+ /')
 
 released=$(date -u +"%A, %-d. %B %Y %H:%M UTC")
 
 if [ "$channel" = "alpha" ]; then
   mention='<@&1575803182431342686>'
-  blurb='Download it, unzip it to a folder you keep, and run **BuffStrap.exe**. Setup and the automatic updater only ever install stable releases.'
+  blurb='Download it, unzip it to a folder you keep, and run BuffStrap.exe. Setup and the automatic updater only ever install stable releases.'
   allowed='{"roles": ["1575803182431342686"]}'
   buttons=$(jq -n --arg page "$primary" --arg zip "$zip" \
     '[{type: 2, style: 5, label: "Download", url: $zip}, {type: 2, style: 5, label: "Build page", url: $page}]')
@@ -51,29 +42,30 @@ jq -n \
   --arg mention "$mention" \
   --arg tag "$tag" \
   --arg blurb "$blurb" \
-  --arg roblox "$roblox" \
   --arg changes "$changes" \
   --arg released "$released" \
   --argjson buttons "$buttons" \
   --argjson allowed "$allowed" \
   '{
+    content: "",
     username: "BuffStrap",
-    avatar_url: "https://buff.is-cool.dev/site/assets/buffstrap-logo.png",
-    flags: 32768,
+    avatar_url: "https://cdn.discordapp.com/avatars/1575898063023898715/23ec769d106bf45bf678baa7b050e5c6.webp?size=1024",
+    tts: false,
+    flags: 32772,
     allowed_mentions: $allowed,
+    embeds: [],
     components: [{
       type: 17,
       accent_color: 10702164,
-      components: [
-        {type: 10, content: ((if $mention == "" then "" else $mention + "\n" end) + "# U P D A T E")},
-        {type: 10, content: ("🟢 **BuffStrap " + $tag + "**")},
-        {type: 10, content: $blurb},
-        {type: 10, content: ("**Roblox Version:** `" + $roblox + "`")},
-        {type: 14, divider: true, spacing: 1},
-        {type: 10, content: ("**Changelog:**\n```ansi\n" + $changes + "\n```")},
-        {type: 14, divider: true, spacing: 1},
-        {type: 10, content: ("**Released:** " + $released)},
-        {type: 1, components: $buttons}
-      ]
+      components: (
+        (if $mention == "" then [] else [{type: 10, content: $mention}] end) + [
+          {type: 10, content: ("## BuffStrap " + $tag + "\n" + $blurb)},
+          {type: 14, divider: true, spacing: 1},
+          {type: 10, content: ("**Changelog:**\n```diff\n" + $changes + "\n```")},
+          {type: 14, divider: true, spacing: 1},
+          {type: 10, content: ("Released: " + $released)},
+          {type: 1, components: $buttons}
+        ]
+      )
     }]
   }'
