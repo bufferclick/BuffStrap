@@ -33,6 +33,9 @@ namespace Bloxstrap.Models.Persistable
         public bool WPFSoftwareRender { get; set; } = false;
         public bool EnableAnalytics { get; set; } = false;
 
+        // The pre-release reset question is asked once per build, not on every start.
+        public string? PreReleasePromptFor { get; set; } = null;
+
         // launcher appearance
         public List<LauncherTheme> Themes { get; set; } = new();
         public string? ActiveThemeName { get; set; } = null;

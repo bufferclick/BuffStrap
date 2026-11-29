@@ -131,11 +131,15 @@ namespace Bloxstrap.Utility
         /// The editor's live path: repaint the shared brushes only. Windows are not
         /// restyled and no image is decoded, which is what keeps the colour picker
         /// smooth instead of lagging behind the cursor.
+        ///
+        /// The accent comes from the theme itself, never from whichever swatch is
+        /// being dragged: editing the button gradient must not quietly rewrite the
+        /// accent as well.
         /// </summary>
-        public static void PreviewBrushes(LauncherTheme? theme, Color accent)
+        public static void PreviewBrushes(LauncherTheme? theme)
         {
             Active = theme;
-            SetAccent(accent);
+            SetAccent(ParseColour(theme?.AccentColor) ?? FallbackAccent);
             ApplyBrushes(theme);
         }
 
@@ -415,18 +419,38 @@ namespace Bloxstrap.Utility
                 if (frames.Count == 0)
                     return;
 
-                // Very long GIFs cost more than they add; keep every other frame.
-                int step = frames.Count > 240 ? 2 : 1;
-                var selected = new List<BitmapSource>();
+                // A GIF's own timing is part of the animation; playing it at a fixed
+                // rate is what made a real GIF look mangled.
+                List<int> delays = ReadGifDelays(path);
+                var durations = new List<int>(frames.Count);
 
-                for (int i = 0; i < frames.Count; i += step)
+                for (int i = 0; i < frames.Count; i++)
+                    durations.Add(i < delays.Count ? delays[i] : 100);
+
+                // Only whole frames are kept, and a dropped frame's time is added to
+                // the one that stays, so long GIFs keep their speed and act.
+                int budget = FrameBudget(frames[0]);
+                int stride = Math.Max(1, (int)Math.Ceiling(frames.Count / (double)budget));
+
+                var pictures = new List<BitmapSource>();
+                var timings = new List<int>();
+                int pending = 0;
+
+                for (int i = 0; i < frames.Count; i++)
                 {
+                    pending += durations[i];
+
+                    if (i % stride != 0 && i != frames.Count - 1)
+                        continue;
+
                     var frame = Shrink(frames[i]);
 
                     if (!frame.IsFrozen && frame.CanFreeze)
                         frame.Freeze();
 
-                    selected.Add(frame);
+                    pictures.Add(frame);
+                    timings.Add(Math.Clamp(pending, 30, 4000));
+                    pending = 0;
                 }
 
                 var dispatcher = Application.Current?.Dispatcher;
@@ -438,7 +462,7 @@ namespace Bloxstrap.Utility
                     if (token != _backgroundToken)
                         return;
 
-                    var brush = new ImageBrush(selected[0])
+                    var brush = new ImageBrush(pictures[0])
                     {
                         Stretch = Stretch.UniformToFill,
                         AlignmentX = AlignmentX.Center,
@@ -450,14 +474,19 @@ namespace Bloxstrap.Utility
                     _backgroundPath = path;
                     _gifFrame = 0;
 
-                    if (selected.Count > 1)
+                    if (pictures.Count > 1)
                     {
-                        _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(70) };
+                        _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(timings[0]) };
+
                         _gifTimer.Tick += (_, _) =>
                         {
-                            _gifFrame = (_gifFrame + 1) % selected.Count;
-                            brush.ImageSource = selected[_gifFrame];
+                            _gifFrame = (_gifFrame + 1) % pictures.Count;
+                            brush.ImageSource = pictures[_gifFrame];
+
+                            // Each frame keeps its own delay in the file.
+                            _gifTimer!.Interval = TimeSpan.FromMilliseconds(timings[_gifFrame]);
                         };
+
                         _gifTimer.Start();
                     }
 
@@ -470,10 +499,101 @@ namespace Bloxstrap.Utility
             }
         }
 
+        /// <summary>
+        /// Reads the delay of every GIF frame straight from the file, in
+        /// milliseconds. Anything that is not a GIF gets one frame's worth.
+        /// </summary>
+        private static List<int> ReadGifDelays(string path)
+        {
+            var delays = new List<int>();
+
+            try
+            {
+                byte[] data = File.ReadAllBytes(path);
+
+                if (data.Length < 13 || Encoding.ASCII.GetString(data, 0, 3) != "GIF")
+                    return delays;
+
+                int p = 6;
+                int screen = data[p + 4];
+                p += 7;
+
+                if ((screen & 0x80) != 0)
+                    p += 3 * (1 << ((screen & 0x07) + 1));
+
+                int last = 0;
+
+                while (p < data.Length)
+                {
+                    byte block = data[p++];
+
+                    if (block == 0x21)
+                    {
+                        if (p >= data.Length) break;
+
+                        byte label = data[p++];
+
+                        if (label == 0xF9 && p + 4 < data.Length && data[p] == 4)
+                        {
+                            int delay = data[p + 2] | (data[p + 3] << 8);
+                            // 0 and 1 hundredths are shown as 100ms by every browser.
+                            last = delay <= 1 ? 100 : delay * 10;
+                        }
+
+                        while (p < data.Length && data[p] != 0)
+                            p += 1 + data[p];
+
+                        p++;
+                    }
+                    else if (block == 0x2C)
+                    {
+                        if (p + 9 > data.Length) break;
+
+                        int image = data[p + 8];
+                        p += 9;
+
+                        if ((image & 0x80) != 0)
+                            p += 3 * (1 << ((image & 0x07) + 1));
+
+                        p++; // LZW minimum code size
+
+                        while (p < data.Length && data[p] != 0)
+                            p += 1 + data[p];
+
+                        p++;
+                        delays.Add(last == 0 ? 100 : last);
+                        last = 0;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::ReadGifDelays", ex.Message);
+            }
+
+            return delays;
+        }
+
+        /// <summary>
+        /// How many frames fit in a sensible amount of memory for one picture,
+        /// based on the size of a single frame.
+        /// </summary>
+        private static int FrameBudget(BitmapSource frame)
+        {
+            long perFrame = Math.Max(1L, (long)frame.PixelWidth * frame.PixelHeight * 4);
+            long budget = 384L * 1024 * 1024;
+
+            return (int)Math.Clamp(budget / perFrame, 30, 600);
+        }
+
         /// <summary>Keeps a huge GIF from being decoded at full size for every frame.</summary>
         private static BitmapSource Shrink(BitmapSource frame)
         {
-            const int limit = 1600;
+            const int limit = 1920;
 
             if (frame.PixelWidth <= limit && frame.PixelHeight <= limit)
                 return frame;

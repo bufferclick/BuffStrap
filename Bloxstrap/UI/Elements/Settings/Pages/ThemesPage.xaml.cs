@@ -155,8 +155,31 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         /// <summary>Writes the draft back into its saved theme, renaming it if needed.</summary>
         private void Persist()
         {
-            if (_savedName is null || _isPreset)
+            if (_isPreset)
                 return;
+
+            // A theme that has never been stored is created here, on the first
+            // edit, so nothing in the editor needs a save button.
+            if (_savedName is null)
+            {
+                string name = NameBox.Text.Trim();
+
+                if (name.Length == 0 || ThemeManager.Find(name) is not null)
+                    name = NextName();
+
+                _draft.Name = name;
+                _savedName = name;
+
+                if (!ThemeManager.Store(_draft.Clone()))
+                {
+                    NameHint.Text = "You already have 15 themes. Delete one before creating another.";
+                    NameHint.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                RefreshAll();
+                return;
+            }
 
             string desired = NameBox.Text.Trim();
             if (desired.Length == 0)
@@ -211,11 +234,22 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             _saveTimer.Stop();
             _isPreset = false;
-            _savedName = null;
-            _draft = new LauncherTheme { Name = NextName() };
 
-            ThemeList.SelectedItem = null;
-            UpdateFields();
+            // Starts from what is on screen, so pressing New theme never changes
+            // the look the owner just set up.
+            _draft = _draft.Clone();
+            _draft.Name = NextName();
+
+            if (!ThemeManager.Store(_draft.Clone()))
+            {
+                Frontend.ShowMessageBox("You already have 15 themes. Delete one before creating another.", MessageBoxImage.Warning);
+                return;
+            }
+
+            _savedName = _draft.Name;
+
+            ThemeManager.Apply(_draft);
+            RefreshAll();
         }
 
         private string NextName()
@@ -287,13 +321,13 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             }
 
             // Cheap while dragging: repaint the brushes, do not restyle windows.
-            ThemeManager.PreviewBrushes(_draft, colour);
+            ThemeManager.PreviewBrushes(_draft);
             QueueSave();
         }
 
         private void QueueSave()
         {
-            if (_savedName is null) return;
+            if (_isPreset) return;
 
             _saveTimer.Stop();
             _saveTimer.Start();
@@ -447,18 +481,10 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private void SaveAs_Click(object sender, RoutedEventArgs e)
         {
-            string name = NameBox.Text.Trim();
-
-            if (_isPreset || name.Length == 0 || ThemeManager.Find(name) is not null)
-            {
-                _draft = _draft.Clone();
-                _draft.Name = NextName();
-                NameBox.Text = _draft.Name;
-            }
-            else
-            {
-                _draft.Name = name;
-            }
+            // Copies the theme on screen (including a preset) into a new saved one.
+            _draft = _draft.Clone();
+            _draft.Name = NextName();
+            NameBox.Text = _draft.Name;
 
             if (!ThemeManager.Store(_draft.Clone()))
             {

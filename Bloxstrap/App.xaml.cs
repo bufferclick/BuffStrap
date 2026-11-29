@@ -92,6 +92,15 @@ namespace Bloxstrap
             if (!IsPreReleaseBuild)
                 return;
 
+            // Once per build. Answering, or even just closing the window, counts:
+            // a test build must not ask the same question every time it starts.
+            string build = $"{Version}/{BuildMetadata.CommitRef}";
+            if (Settings.Prop.PreReleasePromptFor?.Equals(build, StringComparison.Ordinal) == true)
+                return;
+
+            Settings.Prop.PreReleasePromptFor = build;
+            Settings.Save();
+
             var result = Frontend.ShowMessageBox(
                 "You are running a pre-release build of BuffStrap.\n\n" +
                 "Do you want to factory reset BuffStrap before continuing?\n\n" +
@@ -103,6 +112,13 @@ namespace Bloxstrap
 
             int removed = Utility.FactoryReset.Clear();
             Logger.WriteLine("App::OfferPreReleaseReset", $"Pre-release reset removed {removed} entries");
+
+            // The reset deletes the record of this question too. Write a clean
+            // settings file that carries only the marker, so the copy that opens
+            // next starts from defaults and does not ask the same thing again.
+            Utility.ThemeManager.Shutdown();
+            Settings.Prop = new Models.Persistable.Settings { PreReleasePromptFor = build };
+            Settings.Save();
 
             if (!Utility.FactoryReset.Reopen())
                 return;
