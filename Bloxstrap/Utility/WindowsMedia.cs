@@ -1,3 +1,4 @@
+using System.Windows;
 using Microsoft.Win32;
 using System.Diagnostics;
 
@@ -65,27 +66,33 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>
-        /// Starts the standard Windows feature install, elevated. Returns false when
-        /// the user cancels the permission prompt.
+        /// Starts the standard Windows feature install, elevated, and restarts
+        /// BuffStrap by itself once Windows is done — the feature only takes effect
+        /// for a freshly started app.
+        ///
+        /// <paramref name="onProgress"/> receives a line of status text for the UI.
+        /// Returns false only when the permission prompt was refused or the
+        /// installer could not start at all.
         /// </summary>
-        public static bool StartInstall()
+        public static bool StartInstall(Action<string>? onProgress = null)
         {
             const string command =
-                "Add-WindowsCapability -Online -Name '" + CapabilityName + "'; " +
-                "Write-Host ''; Write-Host 'When this finishes, close this window and restart BuffStrap.'";
+                "Write-Host 'Adding Windows Media Player...'; " +
+                "Add-WindowsCapability -Online -Name '" + CapabilityName + "' | Format-List | Out-Host";
+
+            Process process;
 
             try
             {
                 var start = new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -NoExit -Command \"" + command + "\"",
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"" + command + "\"",
                     UseShellExecute = true,
                     Verb = "runas"
                 };
 
-                Process.Start(start);
-                return true;
+                process = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start.");
             }
             catch (Exception ex)
             {
@@ -93,6 +100,88 @@ namespace Bloxstrap.Utility
                 App.Logger.WriteLine("WindowsMedia::StartInstall", ex.Message);
                 return false;
             }
+
+            onProgress?.Invoke("Windows is adding Media Player. BuffStrap will restart itself when it finishes.");
+
+            var thread = new Thread(() => WatchInstall(process, onProgress))
+            {
+                IsBackground = true,
+                Name = "BuffStrap media install"
+            };
+
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+
+            return true;
+        }
+
+        private static void WatchInstall(Process process, Action<string>? onProgress)
+        {
+            try
+            {
+                process.WaitForExit();
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("WindowsMedia::WatchInstall", ex.Message);
+            }
+
+            // The registry is only rewritten once the capability is fully applied,
+            // so give Windows a moment before deciding whether to restart.
+            bool available = false;
+
+            for (int attempt = 0; attempt < 20 && !available; attempt++)
+            {
+                available = IsAvailable(refresh: true);
+
+                if (!available)
+                    Thread.Sleep(1500);
+            }
+
+            var dispatcher = Application.Current?.Dispatcher;
+
+            if (dispatcher is null)
+                return;
+
+            dispatcher.BeginInvoke(() =>
+            {
+                if (!available)
+                {
+                    _available = false;
+                    onProgress?.Invoke("Windows did not finish adding Media Player. Try the install again, or add it from Windows settings.");
+                    return;
+                }
+
+                onProgress?.Invoke("Media Player is installed. Restarting BuffStrap...");
+
+                if (!Restart())
+                    onProgress?.Invoke("Media Player is installed. Close BuffStrap and open it again to use music.");
+            });
+        }
+
+        /// <summary>Opens a fresh copy of BuffStrap and closes this one.</summary>
+        public static bool Restart()
+        {
+            try
+            {
+                var start = new ProcessStartInfo(Paths.Process)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Paths.Base
+                };
+
+                Process.Start(start);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("WindowsMedia::Restart", ex.Message);
+                return false;
+            }
+
+            // Give the new process a moment to take over the single-instance lock.
+            Thread.Sleep(400);
+            App.SoftTerminate();
+            return true;
         }
 
         public static string ExplainMissing() =>

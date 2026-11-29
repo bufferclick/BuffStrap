@@ -46,7 +46,7 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Margin="22,0,0,0">
-                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. Changes you make here are a preview only — use Save as new to keep them."
+                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. Changes here are only a preview — press Duplicate to keep them as a theme of your own."
                            FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
@@ -137,7 +137,7 @@
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
                 <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                    <ui:Button Content="Save as new" Appearance="Primary" Click="SaveAs_Click" />
+                    <ui:Button Content="Duplicate" Appearance="Primary" Click="SaveAs_Click" />
                     <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
                     <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Margin="8,0,0,0" Click="Export_Click" />
                     <ui:Button Content="Import .buffstrap" Icon="FolderOpen16" Margin="8,0,0,0" Click="Import_Click" />

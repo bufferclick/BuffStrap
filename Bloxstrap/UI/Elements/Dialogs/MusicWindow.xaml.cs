@@ -183,13 +183,13 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
         private void InstallMedia_Click(object sender, RoutedEventArgs e)
         {
-            if (!MusicPlayer.InstallMediaPlayer())
-            {
-                NowPlayingText.Text = "The Windows install was cancelled or refused.";
-                return;
-            }
+            InstallMediaButton.IsEnabled = false;
 
-            NowPlayingText.Text = "Windows is adding Media Player in the window that just opened. Restart BuffStrap when it finishes.";
+            if (!WindowsMedia.StartInstall(status => Dispatcher.Invoke(() => NowPlayingText.Text = status)))
+            {
+                InstallMediaButton.IsEnabled = true;
+                NowPlayingText.Text = "The Windows install was cancelled or refused.";
+            }
         }
 
         private void Done_Click(object sender, RoutedEventArgs e) => Close();

@@ -130,6 +130,31 @@ internal static class Program
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
 
+            // Accent, gradient start and gradient end are three separate things:
+            // previewing the gradient must not rewrite the accent, and the buttons
+            // must show the gradient's own two colours.
+            var mixed = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Smoke gradient",
+                AccentColor = "#112233",
+                ButtonStartColor = "#FF0000",
+                ButtonEndColor = "#0000FF",
+                PanelColor = "#101010"
+            };
+
+            Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
+
+            var accentFill = Application.Current.Resources["AccentButtonBackground"] as LinearGradientBrush;
+            Assert(accentFill is not null
+                   && accentFill.GradientStops[0].Color == Colors.Red
+                   && accentFill.GradientStops[1].Color == Colors.Blue,
+                "The button gradient did not use the theme's own start and end colours.");
+            Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
+            Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
+                "The accent stopped following the theme while the gradient was previewed.");
+
+            Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
+
             var musicWindow = new MusicWindow();
             musicWindow.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, musicWindow));
 
