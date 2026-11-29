@@ -14,10 +14,25 @@ zip="${4:-}"
 # Changelog: everything since the previous tag, one "+ " line each in a diff
 # code block, which Discord colours green.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
+
+# Merge subjects and version bumps tell a player nothing, so they never appear.
+unnoise() {
+  grep -Ev '^Merge (pull request|branch|remote-tracking)' \
+    | grep -Ev '^BuffStrap [0-9]+\.[0-9]+\.[0-9]+( \(pre-release\))?$' \
+    | grep -Ev '^Alpha page for ' \
+    || true
+}
+
 if [ -n "$previous" ]; then
-  raw=$(git log --no-merges --pretty='%s' "${previous}..${tag}" | head -12)
+  raw=$(git log --no-merges --pretty='%s' "${previous}..${tag}" | unnoise | head -10)
 else
-  raw=$(git log -1 --pretty='%s')
+  # No earlier tag is reachable from this build (or it is the first one), so the
+  # most recent real work stands in for it instead of a single merge line.
+  raw=$(git log -n 15 --no-merges --pretty='%s' "$tag" | unnoise | head -10)
+fi
+
+if [ -z "$raw" ]; then
+  raw='Small fixes and polish'
 fi
 
 changes=$(printf '%s\n' "$raw" | sed 's/^/+ /')
