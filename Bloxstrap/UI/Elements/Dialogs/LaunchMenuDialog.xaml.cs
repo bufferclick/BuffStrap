@@ -78,7 +78,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
             // The menu is where the music is heard, so it is started here as well:
             // startup order should never be the reason it stays silent.
             if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted)
-                MusicPlayer.Start(TimeSpan.FromSeconds(2));
+                MusicPlayer.Play(TimeSpan.FromSeconds(2));
 
             UpdateMusicBar();
         }
@@ -99,14 +99,14 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
         private void MusicToggle_Click(object sender, RoutedEventArgs e)
         {
-            if (!App.Settings.Prop.MusicEnabled || MusicPlayer.Tracks().Count == 0)
+            if (!App.Settings.Prop.MusicEnabled || MusicPlayer.Playlist().Count == 0)
             {
                 new MusicWindow { Owner = this }.ShowDialog();
                 UpdateMusicBar();
                 return;
             }
 
-            MusicPlayer.TogglePause();
+            MusicPlayer.TogglePlayPause();
         }
 
         private void MusicLibrary_Click(object sender, RoutedEventArgs e)

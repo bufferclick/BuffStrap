@@ -75,6 +75,10 @@ namespace Bloxstrap.UI.Elements.Base
 
             Application.Current.Resources.MergedDictionaries[customThemeIndex] = dict;
 
+            // WPF-UI resets its accent brushes above, so the theme's own button
+            // gradient and panel colour are put back afterwards.
+            Bloxstrap.Utility.ThemeManager.ApplyBrushes(Bloxstrap.Utility.ThemeManager.Active);
+
 #if QA_BUILD
             this.BorderBrush = System.Windows.Media.Brushes.Red;
             this.BorderThickness = new Thickness(4);

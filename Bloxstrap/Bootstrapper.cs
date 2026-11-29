@@ -701,7 +701,6 @@ namespace Bloxstrap
 
                 // Same for the custom pointer: a client update or repair puts the
                 // stock texture back, and a second install may never see a mod copy.
-                Bloxstrap.Utility.CustomCursors.EnsureInstalled();
 
                 if (App.LaunchSettings.SelectedAccountId.HasValue)
                 {

@@ -3,304 +3,415 @@ using System.Windows.Threading;
 
 namespace Bloxstrap.Utility
 {
+    public enum MusicState
+    {
+        Stopped,
+        Playing,
+        Paused
+    }
+
+    /// <summary>One file in the launcher playlist.</summary>
+    public sealed class MusicTrack
+    {
+        public string Path { get; init; } = "";
+        public string Title { get; init; } = "";
+        public override string ToString() => Title;
+    }
+
     /// <summary>
-    /// Background music for the launcher. It lives for the whole process, so a
-    /// settings window (or the accounts manager) never interrupts it, and it is
-    /// tied to no window at all: the app starting starts the music, the app going
-    /// away stops it.
+    /// The launcher's music. It is one player for the whole process: the app
+    /// starting starts it, opening settings or accounts never interrupts it, and
+    /// it fades out only when Roblox is about to open or the app closes.
+    ///
+    /// Playback is driven by the media events rather than by hope: a track is
+    /// opened, played once the media reports it is ready, and a file that cannot
+    /// be decoded is logged, reported to the music window and skipped.
     /// </summary>
     public static class MusicPlayer
     {
         private static readonly string[] SupportedExtensions = { ".mp3", ".wav", ".wma", ".m4a", ".aac", ".flac" };
 
-        private static readonly MediaPlayer Player = new();
-        private static DispatcherTimer? _tick;
-        private static int _index = -1;
-        private static double _targetVolume;
+        private static MediaPlayer? _player;
+        private static DispatcherTimer? _fade;
+        private static int _index;
+        private static bool _wantPlay;
         private static bool _fadingOut;
-        private static bool _started;
-        private static bool _wantsPlayback;
 
-        /// <summary>The last thing that went wrong, shown in the music window.</summary>
+        public static MusicState State { get; private set; } = MusicState.Stopped;
+
         public static string? LastError { get; private set; }
+
+        public static bool IsPlaying => State == MusicState.Playing;
+        public static bool IsPaused => State == MusicState.Paused;
+        public static bool IsStarted => State != MusicState.Stopped;
+
+        public static event EventHandler? Changed;
 
         public static string Root => Path.Combine(Paths.Base, "Music");
 
         public static bool IsSupported(string path) =>
             SupportedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
-        /// <summary>Imported tracks, in playlist order.</summary>
-        public static IReadOnlyList<string> Tracks()
+        // ------------------------------------------------------------- playlist
+
+        /// <summary>Files in the music folder, in the order the settings remember.</summary>
+        public static IReadOnlyList<MusicTrack> Playlist()
         {
-            if (!Directory.Exists(Root)) return Array.Empty<string>();
+            if (!Directory.Exists(Root))
+                return Array.Empty<MusicTrack>();
 
             try
             {
                 var saved = App.Settings.Prop.MusicTracks ?? new List<string>();
-                var existing = Directory.GetFiles(Root)
+
+                var present = Directory.GetFiles(Root)
                     .Where(x => SupportedExtensions.Contains(Path.GetExtension(x).ToLowerInvariant()))
                     .ToList();
 
-                var ordered = saved
-                    .Select(name => existing.FirstOrDefault(x => Path.GetFileName(x).Equals(name, StringComparison.OrdinalIgnoreCase)))
-                    .Where(x => x is not null)
-                    .Select(x => x!)
-                    .ToList();
+                var ordered = new List<string>();
 
-                foreach (string file in existing)
+                foreach (string name in saved)
+                {
+                    string? match = present.FirstOrDefault(x =>
+                        Path.GetFileName(x).Equals(name, StringComparison.OrdinalIgnoreCase));
+
+                    if (match is not null && !ordered.Contains(match, StringComparer.OrdinalIgnoreCase))
+                        ordered.Add(match);
+                }
+
+                foreach (string file in present)
                 {
                     if (!ordered.Contains(file, StringComparer.OrdinalIgnoreCase))
                         ordered.Add(file);
                 }
 
-                return ordered;
+                return ordered
+                    .Select(x => new MusicTrack { Path = x, Title = Path.GetFileNameWithoutExtension(x) })
+                    .ToList();
             }
-            catch (Exception) { return Array.Empty<string>(); }
-        }
-
-        public static string? CurrentName => _index >= 0 && _index < Tracks().Count
-            ? Path.GetFileNameWithoutExtension(Tracks()[_index])
-            : null;
-
-        public static bool IsPlaying => _started && Player.Source is not null;
-
-        public static event EventHandler? Changed;
-
-        static MusicPlayer()
-        {
-            // Open, then play from the media-opened callback: playing straight
-            // after Open can be dropped while the file is still being decoded.
-            Player.MediaOpened += (_, _) =>
+            catch (Exception ex)
             {
-                LastError = null;
-
-                if (!Player.HasAudio)
-                    LastError = "That file has no audio track BuffStrap can play.";
-
-                Player.Volume = _fadingOut ? Player.Volume : _targetVolume;
-
-                if (_wantsPlayback)
-                    Player.Play();
-
-                RaiseChanged();
-            };
-
-            Player.MediaFailed += (_, e) =>
-            {
-                LastError = e.ErrorException?.Message ?? "That track could not be played.";
-                App.Logger.WriteLine("MusicPlayer::MediaFailed", LastError);
-
-                // A broken file should not silence the whole playlist.
-                if (_wantsPlayback && Tracks().Count > 1)
-                    Next();
-                else
-                    RaiseChanged();
-            };
-
-            Player.MediaEnded += OnMediaEnded;
+                App.Logger.WriteLine("MusicPlayer::Playlist", ex.Message);
+                return Array.Empty<MusicTrack>();
+            }
         }
 
-        private static void RaiseChanged()
+        public static MusicTrack? Current
         {
-            try { Changed?.Invoke(null, EventArgs.Empty); } catch (Exception) { }
+            get
+            {
+                var playlist = Playlist();
+                return _index >= 0 && _index < playlist.Count ? playlist[_index] : null;
+            }
         }
 
-        /// <summary>Volume from settings, as a 0-100 number.</summary>
+        public static string? CurrentName => Current?.Title;
+
+        /// <summary>Volume from settings, as a 0-100 number the sliders use.</summary>
         public static int Volume
         {
             get => Math.Clamp(App.Settings.Prop.MusicVolume, 0, 100);
             set
             {
                 App.Settings.Prop.MusicVolume = Math.Clamp(value, 0, 100);
-                _targetVolume = Volume / 100.0;
-                if (!_fadingOut)
-                    Player.Volume = _targetVolume;
+
+                if (_player is not null && !_fadingOut)
+                    _player.Volume = Volume / 100.0;
             }
         }
 
-        /// <summary>Starts looping playback with a fade in, if music is enabled.</summary>
-        public static void StartIfEnabled()
-        {
-            if (!App.Settings.Prop.MusicEnabled) return;
-            if (Tracks().Count == 0) return;
+        // ------------------------------------------------------------ playback
 
-            Start(TimeSpan.FromSeconds(2));
+        /// <summary>Starts the playlist if music is switched on and there is anything to play.</summary>
+        public static void EnsureStart()
+        {
+            if (!App.Settings.Prop.MusicEnabled)
+                return;
+
+            if (State != MusicState.Stopped)
+                return;
+
+            if (Playlist().Count == 0)
+                return;
+
+            Play(TimeSpan.FromSeconds(2));
         }
 
-        public static void Start(TimeSpan fadeIn)
+        public static void Play(TimeSpan fadeIn = default)
         {
-            var tracks = Tracks();
-            if (tracks.Count == 0) return;
+            var playlist = Playlist();
 
-            if (_index < 0) _index = 0;
+            if (playlist.Count == 0)
+            {
+                LastError = "There are no tracks in the music folder yet.";
+                RaiseChanged();
+                return;
+            }
 
-            _started = true;
-            _wantsPlayback = true;
-            IsPaused = false;
-            _fadingOut = false;
-            Player.Volume = 0;
+            if (_index < 0 || _index >= playlist.Count)
+                _index = 0;
 
-            PlayCurrent();
+            if (State == MusicState.Paused && _player?.Source is not null)
+            {
+                _wantPlay = true;
+                _player.Play();
+                State = MusicState.Playing;
+                FadeTo(Volume / 100.0, fadeIn == default ? TimeSpan.FromMilliseconds(300) : fadeIn);
+                RaiseChanged();
+                return;
+            }
 
-            FadeTo(_targetVolume = Volume / 100.0, fadeIn);
+            Open(playlist[_index].Path, fadeIn);
+        }
+
+        public static void Pause()
+        {
+            if (State != MusicState.Playing)
+                return;
+
+            _wantPlay = false;
+            _player?.Pause();
+            State = MusicState.Paused;
             RaiseChanged();
         }
 
-        private static void PlayCurrent()
+        public static void TogglePlayPause()
         {
-            var tracks = Tracks();
-            if (tracks.Count == 0) { Stop(); return; }
-
-            if (_index < 0 || _index >= tracks.Count) _index = 0;
-
-            try
-            {
-                _wantsPlayback = true;
-                Player.Open(new Uri(tracks[_index], UriKind.Absolute));
-                Player.Play(); // the media-opened callback plays it again if this is too early
-            }
-            catch (Exception ex)
-            {
-                LastError = ex.Message;
-                App.Logger.WriteLine("MusicPlayer::PlayCurrent", ex.Message);
-            }
-        }
-
-        private static void OnMediaEnded(object? sender, EventArgs e)
-        {
-            var tracks = Tracks();
-            if (tracks.Count == 0) return;
-
-            _index = App.Settings.Prop.MusicShuffle && tracks.Count > 1
-                ? Random.Shared.Next(tracks.Count)
-                : (_index + 1) % tracks.Count;
-
-            PlayCurrent();
-            Player.Volume = _targetVolume;
-            RaiseChanged();
+            if (State == MusicState.Playing)
+                Pause();
+            else
+                Play(TimeSpan.FromMilliseconds(400));
         }
 
         public static void Next()
         {
-            var tracks = Tracks();
-            if (tracks.Count == 0) return;
-            _index = (_index + 1) % tracks.Count;
-            PlayCurrent();
+            var playlist = Playlist();
+            if (playlist.Count == 0) return;
+
+            _index = App.Settings.Prop.MusicShuffle && playlist.Count > 1
+                ? Random.Shared.Next(playlist.Count)
+                : (_index + 1) % playlist.Count;
+
+            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(300));
             RaiseChanged();
         }
 
-        public static void TogglePause()
+        public static void Previous()
         {
-            if (!_started || Player.Source is null)
-            {
-                Start(TimeSpan.FromSeconds(0.6));
-                return;
-            }
+            var playlist = Playlist();
+            if (playlist.Count == 0) return;
 
-            if (IsPaused)
+            _index = (_index - 1 + playlist.Count) % playlist.Count;
+
+            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(300));
+            RaiseChanged();
+        }
+
+        private static MediaPlayer Player
+        {
+            get
             {
-                _wantsPlayback = true;
-                Player.Play();
-                IsPaused = false;
+                if (_player is not null)
+                    return _player;
+
+                var player = new MediaPlayer();
+                player.MediaOpened += OnMediaOpened;
+                player.MediaEnded += OnMediaEnded;
+                player.MediaFailed += OnMediaFailed;
+                player.Volume = Volume / 100.0;
+
+                _player = player;
+                return player;
             }
-            else
+        }
+
+        private static void Open(string path, TimeSpan fadeIn)
+        {
+            try
             {
-                _wantsPlayback = false;
-                Player.Pause();
-                IsPaused = true;
+                _wantPlay = true;
+                _fadingOut = false;
+                LastError = null;
+
+                var player = Player;
+
+                // Every track starts from silence and fades in, so switching never pops.
+                player.Volume = fadeIn > TimeSpan.Zero ? 0 : Volume / 100.0;
+                player.Open(new Uri(path, UriKind.Absolute));
+
+                State = MusicState.Playing;
+                App.Logger.WriteLine("MusicPlayer::Open", Path.GetFileName(path));
+
+                FadeTo(Volume / 100.0, fadeIn);
+                RaiseChanged();
             }
+            catch (Exception ex)
+            {
+                LastError = ex.Message;
+                App.Logger.WriteLine("MusicPlayer::Open", ex.ToString());
+                RaiseChanged();
+            }
+        }
+
+        private static void OnMediaOpened(object? sender, EventArgs e)
+        {
+            if (_player is null)
+                return;
+
+            if (!_player.HasAudio)
+                LastError = "That file has no audio BuffStrap can play.";
+
+            if (!_fadingOut)
+                _player.Volume = Volume / 100.0;
+
+            if (_wantPlay)
+                _player.Play();
 
             RaiseChanged();
         }
 
-        public static bool IsPaused { get; private set; }
+        private static void OnMediaEnded(object? sender, EventArgs e) => Next();
 
-        public static bool IsStarted => _started;
+        private static void OnMediaFailed(object? sender, ExceptionEventArgs e)
+        {
+            LastError = e.ErrorException?.Message ?? "That track could not be played.";
+            App.Logger.WriteLine("MusicPlayer::MediaFailed", e.ErrorException?.ToString() ?? LastError);
 
-        /// <summary>Fades out and stops, used when Roblox is about to open.</summary>
+            // One broken file should not silence the playlist.
+            if (_wantPlay && Playlist().Count > 1)
+                Next();
+            else
+                RaiseChanged();
+        }
+
+        /// <summary>Fades out, then stops. Used when Roblox is about to open.</summary>
         public static void FadeOutAndStop(TimeSpan duration)
         {
-            if (!_started) return;
+            if (State == MusicState.Stopped)
+                return;
+
             _fadingOut = true;
+
             FadeTo(0, duration, () =>
             {
-                Player.Stop();
-                Player.Close();
-                _started = false;
-                _wantsPlayback = false;
-                IsPaused = false;
-                _index = -1;
+                _wantPlay = false;
+                _fadingOut = false;
+
+                try
+                {
+                    _player?.Stop();
+                    _player?.Close();
+                }
+                catch (Exception) { }
+
+                State = MusicState.Stopped;
+                _index = 0;
                 RaiseChanged();
             });
         }
 
+        /// <summary>Stops immediately.</summary>
         public static void Stop()
         {
+            _fade?.Stop();
+            _fade = null;
+            _fadingOut = false;
+            _wantPlay = false;
             try
             {
-                Player.Stop();
-                Player.Close();
+                _player?.Stop();
+                _player?.Close();
             }
             catch (Exception) { }
 
-            _started = false;
-            _wantsPlayback = false;
-            IsPaused = false;
-            _index = -1;
+            State = MusicState.Stopped;
+            _index = 0;
             RaiseChanged();
         }
 
         private static void FadeTo(double target, TimeSpan duration, Action? done = null)
         {
-            _tick?.Stop();
+            _fade?.Stop();
+            _fade = null;
 
-            if (duration <= TimeSpan.Zero)
+            if (_player is null)
             {
-                Player.Volume = target;
                 done?.Invoke();
                 return;
             }
 
-            double from = Player.Volume;
+            if (duration <= TimeSpan.Zero)
+            {
+                _player.Volume = target;
+                done?.Invoke();
+                return;
+            }
+
+            double from = _player.Volume;
             var started = DateTime.UtcNow;
 
-            _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-            _tick.Tick += (_, _) =>
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += (_, _) =>
             {
-                double progress = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
-                Player.Volume = from + (target - from) * progress;
+                if (_player is null)
+                {
+                    timer.Stop();
+                    return;
+                }
 
-                if (progress < 1) return;
+                double progress = Math.Clamp(
+                    (DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
 
-                _tick!.Stop();
-                _tick = null;
+                _player.Volume = from + (target - from) * progress;
+
+                if (progress < 1)
+                    return;
+
+                timer.Stop();
+
+                if (ReferenceEquals(_fade, timer))
+                    _fade = null;
+
                 done?.Invoke();
             };
-            _tick.Start();
+
+            _fade = timer;
+            timer.Start();
         }
 
-        /// <summary>Adds files to the playlist and returns how many were imported.</summary>
+        private static void RaiseChanged()
+        {
+            try { Changed?.Invoke(null, EventArgs.Empty); }
+            catch (Exception) { }
+        }
+
+        // ------------------------------------------------------------ library
+
+        /// <summary>Copies files into the music folder and returns how many were added.</summary>
         public static int Import(IEnumerable<string> files)
         {
             Directory.CreateDirectory(Root);
+
             var saved = App.Settings.Prop.MusicTracks ??= new List<string>();
             int added = 0;
 
             foreach (string file in files)
             {
-                if (!File.Exists(file) || !IsSupported(file)) continue;
+                if (!File.Exists(file) || !IsSupported(file))
+                    continue;
 
                 try
                 {
                     string name = Path.GetFileName(file);
                     string target = Path.Combine(Root, name);
-                    int copy = 2;
-                    while (File.Exists(target) && !File.ReadAllBytes(target).SequenceEqual(File.ReadAllBytes(file)))
-                    {
-                        target = Path.Combine(Root, Path.GetFileNameWithoutExtension(file) + $" ({copy++})" + Path.GetExtension(file));
-                    }
 
-                    if (!File.Exists(target)) File.Copy(file, target);
+                    int copy = 2;
+                    while (File.Exists(target) && !SameFile(target, file))
+                        target = Path.Combine(Root, $"{Path.GetFileNameWithoutExtension(file)} ({copy++}){Path.GetExtension(file)}");
+
+                    if (!File.Exists(target))
+                        File.Copy(file, target);
+
                     if (!saved.Contains(Path.GetFileName(target), StringComparer.OrdinalIgnoreCase))
                         saved.Add(Path.GetFileName(target));
 
@@ -317,16 +428,59 @@ namespace Bloxstrap.Utility
             return added;
         }
 
+        private static bool SameFile(string first, string second)
+        {
+            var a = new FileInfo(first);
+            var b = new FileInfo(second);
+
+            if (a.Length != b.Length)
+                return false;
+
+            return File.ReadAllBytes(first).SequenceEqual(File.ReadAllBytes(second));
+        }
+
         public static void Remove(string path)
         {
             string name = Path.GetFileName(path);
+
             var saved = App.Settings.Prop.MusicTracks ??= new List<string>();
             saved.RemoveAll(x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-            try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+            bool wasCurrent = Current?.Path.Equals(path, StringComparison.OrdinalIgnoreCase) == true;
 
-            if (Tracks().Count == 0) Stop();
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("MusicPlayer::Remove", ex.Message);
+            }
 
+            if (Playlist().Count == 0)
+                Stop();
+            else if (wasCurrent)
+                Next();
+
+            App.Settings.Save();
+            RaiseChanged();
+        }
+
+        /// <summary>Moves a track up or down the playlist and remembers the order.</summary>
+        public static void Move(string path, int delta)
+        {
+            var order = Playlist().Select(x => Path.GetFileName(x.Path)).ToList();
+
+            int index = order.FindIndex(x => x.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+            int target = index + delta;
+
+            if (index < 0 || target < 0 || target >= order.Count)
+                return;
+
+            (order[index], order[target]) = (order[target], order[index]);
+
+            App.Settings.Prop.MusicTracks = order;
             App.Settings.Save();
             RaiseChanged();
         }
