@@ -51,44 +51,6 @@
         <TextBlock Text="{x:Static resources:Strings.Common_Presets}" FontSize="20" FontWeight="Medium" Margin="0,16,0,0" />
 
         <controls:OptionControl 
-            Header="{x:Static resources:Strings.Menu_Mods_Presets_MouseCursor_Title}" 
-            Description="{x:Static resources:Strings.Menu_Mods_Presets_MouseCursor_Description}">
-            <ComboBox Margin="5,0,0,0" Padding="10,5,10,5" Width="200" ItemsSource="{Binding CursorTypeTask.Selections, Mode=OneTime}" Text="{Binding CursorTypeTask.NewState, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding Path=., Converter={StaticResource EnumNameConverter}}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-        </controls:OptionControl>
-
-        <controls:OptionControl
-            Header="Custom cursor set"
-            Description="Roblox draws its pointer with one image, at its own pixel size, and clicks its middle. BuffStrap takes Roblox-ready PNGs as they are, or converts a Windows cursor arrow while keeping its size and centring its hotspot. Get cursors opens both libraries inside BuffStrap: press a set's Download and it lands in this list. The image is written into every installed Roblox client at once; Check rewrites it and reports what is on disk.">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Border Width="44" Height="44" CornerRadius="8" Background="{DynamicResource ControlFillColorSecondaryBrush}">
-                        <Image Source="{Binding SelectedCursorSetImage, Mode=OneWay}" Stretch="Uniform" Margin="5"
-                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                    </Border>
-                    <ComboBox Margin="10,0,0,0" Padding="10,5,10,5" Width="215" VerticalAlignment="Center"
-                              ItemsSource="{Binding CursorSets, Mode=OneWay}" DisplayMemberPath="Name"
-                              SelectedItem="{Binding SelectedCursorSet, Mode=TwoWay}"
-                              AutomationProperties.Name="Custom cursor set" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <ui:Button Icon="ArrowDownload16" Content="Get cursors" Command="{Binding OpenCursorLibraryCommand}" />
-                    <ui:Button Margin="6,0,0,0" Icon="FolderOpen16" Content="Import" Command="{Binding ImportCursorCommand}" />
-                    <ui:Button Margin="6,0,0,0" Icon="Checkmark16" Content="Check"
-                               ToolTip="Apply the selected set to every installed Roblox client and report what is on disk"
-                               Command="{Binding CheckCursorCommand}" />
-                    <ui:Button Margin="6,0,0,0" Icon="Delete16" Content="Remove" Appearance="Danger"
-                               ToolTip="Remove the selected custom cursor set" Command="{Binding RemoveCursorCommand}" />
-                </StackPanel>
-            </StackPanel>
-        </controls:OptionControl>
-
-        <controls:OptionControl 
             Header="{x:Static resources:Strings.Menu_Mods_Presets_OldAvatarEditor_Title}" 
             Description="{x:Static resources:Strings.Menu_Mods_Presets_OldAvatarEditor_Description}">
             <ui:ToggleSwitch IsChecked="{Binding OldAvatarBackgroundTask.NewState, Mode=TwoWay}" />

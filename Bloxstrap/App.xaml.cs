@@ -82,6 +82,35 @@ namespace Bloxstrap
 
         private static bool _showingExceptionDialog = false;
 
+        /// <summary>
+        /// Pre-release builds ask once at startup whether to start from a clean slate.
+        /// If the answer is yes, BuffStrap's own data is deleted and a fresh copy is
+        /// opened, so the answer never has to be given twice.
+        /// </summary>
+        private static void OfferPreReleaseReset()
+        {
+            if (!IsPreReleaseBuild)
+                return;
+
+            var result = Frontend.ShowMessageBox(
+                "You are running a pre-release build of BuffStrap.\n\n" +
+                "Do you want to factory reset BuffStrap before continuing?\n\n" +
+                "Yes clears BuffStrap's settings, themes, accounts and cached Roblox data, then reopens the app. No keeps everything as it is.",
+                MessageBoxImage.Question, MessageBoxButton.YesNo, MessageBoxResult.No);
+
+            if (result != MessageBoxResult.Yes)
+                return;
+
+            int removed = Utility.FactoryReset.Clear();
+            Logger.WriteLine("App::OfferPreReleaseReset", $"Pre-release reset removed {removed} entries");
+
+            if (!Utility.FactoryReset.Reopen())
+                return;
+
+            // The files this process is running from are gone; a fresh copy is starting.
+            Terminate();
+        }
+
         public static void Terminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)
         {
             int exitCodeNum = (int)exitCode;
@@ -94,6 +123,10 @@ namespace Bloxstrap
         public static void SoftTerminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)
         {
             int exitCodeNum = (int)exitCode;
+
+            // Stop the animated background and the playlist before the UI goes away.
+            Utility.ThemeManager.Shutdown();
+            Utility.MusicPlayer.Stop();
 
             Logger.WriteLine("App::SoftTerminate", $"Terminating with exit code {exitCodeNum} ({exitCode})");
 
@@ -315,13 +348,20 @@ namespace Bloxstrap
 
                 Locale.Set(Settings.Prop.Locale);
 
+                // Test builds are where things break, including a theme that makes the
+                // app unusable. Ask before anything from disk is applied, so the reset
+                // is reachable even when the saved look is the problem.
+                if (!LaunchSettings.UninstallFlag.Active && !LaunchSettings.UpgradeFlag.Active &&
+                    !LaunchSettings.BackgroundUpdaterFlag.Active)
+                    OfferPreReleaseReset();
+
                 // Saved appearance comes back on every start.
                 ThemeManager.ApplyByName(Settings.Prop.ActiveThemeName);
 
                 // Launcher music belongs to the process, not a window, so opening
                 // settings or accounts never interrupts it.
                 if (!LaunchSettings.UninstallFlag.Active && !LaunchSettings.WatcherFlag.Active)
-                    MusicPlayer.StartIfEnabled();
+                    MusicPlayer.EnsureStart();
 
                 if (!LaunchSettings.BypassUpdateCheck)
                     Installer.HandleUpgrade();

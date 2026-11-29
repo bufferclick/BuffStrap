@@ -4,18 +4,21 @@ using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.UI.Elements.Settings.Pages
 {
     /// <summary>
-    /// Theme editor: one place for the accent colour, background, icon and font,
-    /// with the built-in Default preset, up to 15 saved appearances, and an
-    /// encrypted exchange format.
+    /// Theme editor: accent, button gradient, panels, background, icon and font,
+    /// with the built-in Default preset, up to 15 saved themes and an encrypted
+    /// exchange format.
+    ///
+    /// Nothing here has to be confirmed: selecting a theme applies it, and every
+    /// edit is applied at once and saved a moment later into the selected theme.
     /// </summary>
     public partial class ThemesPage
     {
-        /// <summary>One row in the theme list.</summary>
         public class ThemeEntry
         {
             public string Name { get; set; } = "";
@@ -32,17 +35,35 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             public MediaFont? Family { get; set; }
         }
 
+        private enum ColourTarget
+        {
+            Accent,
+            GradientStart,
+            GradientEnd,
+            Panel
+        }
+
+        private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
         private LauncherTheme _draft = new();
+        private List<FontChoice> _fonts = new();
+        private ColourTarget _colourTarget = ColourTarget.Accent;
         private bool _loading;
         private bool _built;
         private bool _isPreset;
-        private List<FontChoice> _fonts = new();
+
+        /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
+        private string? _savedName;
 
         public ThemesPage()
         {
             InitializeComponent();
+
             Loaded += (_, _) => RefreshAll();
+            _saveTimer.Tick += (_, _) => Persist();
         }
+
+        // ------------------------------------------------------------- list
 
         private void RefreshAll()
         {
@@ -54,7 +75,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 _built = true;
             }
 
-            // Presets first, then whatever the user has saved.
             var entries = new List<ThemeEntry>();
 
             foreach (var preset in ThemeManager.Presets)
@@ -66,23 +86,57 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             ThemeList.ItemsSource = entries;
             CountText.Text = $"{ThemeManager.Saved.Count} of 15 of your own themes";
 
-            string target = _isPreset ? _draft.Name : _draft.Name;
-            ThemeList.SelectedItem = entries.FirstOrDefault(x => x.Name.Equals(target, StringComparison.OrdinalIgnoreCase));
+            ThemeList.SelectedItem = entries.FirstOrDefault(x => x.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase));
 
             _loading = false;
             UpdateFields();
         }
 
+        private void ThemeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || ThemeList.SelectedItem is not ThemeEntry entry) return;
+
+            // Anything pending belongs to the theme being left behind.
+            _saveTimer.Stop();
+
+            _isPreset = entry.IsPreset;
+            _savedName = entry.IsPreset ? null : entry.Name;
+
+            // A copy, so editing never writes into a preset.
+            _draft = entry.Theme.Clone();
+
+            // Pressing a theme applies it there and then.
+            ThemeManager.Apply(entry.Theme);
+
+            UpdateFields();
+        }
+
+        // ----------------------------------------------------------- editing
+
         private void UpdateFields()
         {
+            _loading = true;
+
             NameBox.Text = _draft.Name;
+
+            var accent = ParseColour(_draft.AccentColor);
+            AccentSwatch.Background = new SolidColorBrush(accent);
             AccentText.Text = _draft.AccentColor.ToUpperInvariant();
 
-            var colour = ParseColour(_draft.AccentColor);
-            AccentSwatch.Background = new SolidColorBrush(colour);
-            Picker.SelectedColor = colour;
+            var start = ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor);
+            var end = ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor);
+            GradientStartSwatch.Background = new SolidColorBrush(start);
+            GradientEndSwatch.Background = new SolidColorBrush(end);
+            GradientText.Text = _draft.ButtonStartColor is null
+                ? "Flat accent"
+                : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {(end).ToString()[3..]}";
+
+            var panel = ParseColour(_draft.PanelColor ?? "#202020");
+            PanelSwatch.Background = new SolidColorBrush(panel);
+            PanelText.Text = _draft.PanelColor?.ToUpperInvariant() ?? "Default";
 
             OpacitySlider.Value = _draft.BackgroundOpacity;
+            OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
@@ -92,28 +146,257 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             PresetNotice.Visibility = _isPreset ? Visibility.Visible : Visibility.Collapsed;
 
-            if (!_loading)
-            {
-                _loading = true;
-                FontBox.SelectedItem = _fonts.FirstOrDefault(x =>
-                    (x.Source ?? "").Equals(_draft.FontFamily ?? "", StringComparison.OrdinalIgnoreCase));
-                _loading = false;
-            }
+            FontBox.SelectedItem = _fonts.FirstOrDefault(x =>
+                (x.Source ?? "").Equals(_draft.FontFamily ?? "", StringComparison.OrdinalIgnoreCase));
+
+            _loading = false;
         }
 
-        private static Color ParseColour(string? hex)
+        /// <summary>Writes the draft back into its saved theme, renaming it if needed.</summary>
+        private void Persist()
         {
-            try
-            {
-                if (hex is not null)
-                    return (Color)ColorConverter.ConvertFromString(hex);
-            }
-            catch (Exception) { }
+            if (_savedName is null || _isPreset)
+                return;
 
-            return Color.FromRgb(0xA3, 0x4D, 0x54);
+            string desired = NameBox.Text.Trim();
+            if (desired.Length == 0)
+                desired = _savedName;
+
+            if (desired.Length > 60)
+                desired = desired[..60];
+
+            if (!desired.Equals(_savedName, StringComparison.Ordinal))
+            {
+                if (!ThemeManager.Rename(ThemeManager.Find(_savedName) ?? _draft, desired))
+                {
+                    NameHint.Text = "That name is already used by another theme.";
+                    NameHint.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                _savedName = desired;
+            }
+
+            NameHint.Visibility = Visibility.Collapsed;
+
+            _draft.Name = _savedName!;
+            ThemeManager.Store(_draft.Clone());
         }
 
-        /// <summary>Every installed font, each drawn in itself, plus any imported file.</summary>
+        private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_loading) return;
+
+            _draft.Name = NameBox.Text.Trim();
+
+            if (_savedName is not null)
+            {
+                _saveTimer.Stop();
+                _saveTimer.Start();
+            }
+        }
+
+        private void Opacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading) return;
+
+            _draft.BackgroundOpacity = e.NewValue;
+            OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
+            ThemeManager.SetBackgroundOpacity(e.NewValue);
+        }
+
+        private void New_Click(object sender, RoutedEventArgs e)
+        {
+            _saveTimer.Stop();
+            _isPreset = false;
+            _savedName = null;
+            _draft = new LauncherTheme { Name = NextName() };
+
+            ThemeList.SelectedItem = null;
+            UpdateFields();
+        }
+
+        private string NextName()
+        {
+            for (int index = 1; index < 100; index++)
+            {
+                string name = index == 1 ? "My theme" : $"My theme {index}";
+
+                if (ThemeManager.Find(name) is null)
+                    return name;
+            }
+
+            return "My theme";
+        }
+
+        // ---------------------------------------------------------- colours
+
+        private void Accent_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Accent);
+        private void GradientStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientStart);
+        private void GradientEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientEnd);
+        private void Panel_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Panel);
+
+        private void OpenPicker(object sender, ColourTarget target)
+        {
+            _colourTarget = target;
+
+            Picker.SelectedColor = target switch
+            {
+                ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor),
+                ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor),
+                ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
+                _ => ParseColour(_draft.AccentColor)
+            };
+
+            if (sender is UIElement element)
+                ColorPopup.PlacementTarget = element;
+
+            ColorPopup.IsOpen = true;
+        }
+
+        private void Picker_ColorChanged(object? sender, EventArgs e)
+        {
+            var colour = Picker.SelectedColor;
+            string hex = $"#{colour.R:X2}{colour.G:X2}{colour.B:X2}";
+
+            switch (_colourTarget)
+            {
+                case ColourTarget.GradientStart:
+                    _draft.ButtonStartColor = hex;
+                    GradientStartSwatch.Background = new SolidColorBrush(colour);
+                    break;
+
+                case ColourTarget.GradientEnd:
+                    _draft.ButtonEndColor = hex;
+                    GradientEndSwatch.Background = new SolidColorBrush(colour);
+                    break;
+
+                case ColourTarget.Panel:
+                    _draft.PanelColor = hex;
+                    PanelSwatch.Background = new SolidColorBrush(colour);
+                    PanelText.Text = hex.ToUpperInvariant();
+                    break;
+
+                default:
+                    _draft.AccentColor = hex;
+                    AccentSwatch.Background = new SolidColorBrush(colour);
+                    AccentText.Text = hex.ToUpperInvariant();
+                    break;
+            }
+
+            // Cheap while dragging: repaint the brushes, do not restyle windows.
+            ThemeManager.PreviewBrushes(_draft, colour);
+            QueueSave();
+        }
+
+        private void QueueSave()
+        {
+            if (_savedName is null) return;
+
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
+        private void GradientClear_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.ButtonStartColor = null;
+            _draft.ButtonEndColor = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void PanelClear_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.PanelColor = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        // --------------------------------------------------------- artwork
+
+        private void PickBackground_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose a background",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|All files (*.*)|*.*"
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            _draft.BackgroundImage = dialog.FileName;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void ClearBackground_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.BackgroundImage = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void PickIcon_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose a launcher icon",
+                Filter = "Images (*.png;*.jpg;*.ico)|*.png;*.jpg;*.ico|All files (*.*)|*.*"
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            _draft.IconPath = dialog.FileName;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void ClearIcon_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.IconPath = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void PickFont_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose a font",
+                Filter = "Fonts (*.ttf;*.otf)|*.ttf;*.otf"
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            _draft.FontPath = dialog.FileName;
+            _draft.FontFamily = null;
+
+            BuildFontList();
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void FontBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || FontBox.SelectedItem is not FontChoice choice) return;
+            if (choice.Name.StartsWith("Imported:", StringComparison.Ordinal)) return;
+
+            _draft.FontPath = null;
+            _draft.FontFamily = choice.Source;
+
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        /// <summary>Every installed font, each drawn in itself, plus an imported file.</summary>
         private void BuildFontList()
         {
             var list = new List<FontChoice> { new() { Name = "Default", Source = null, Family = null } };
@@ -122,11 +405,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             {
                 foreach (var family in Fonts.SystemFontFamilies)
                 {
-                    string name = family.FamilyNames.Values.FirstOrDefault() ?? family.Source;
-
                     list.Add(new FontChoice
                     {
-                        Name = name,
+                        Name = family.FamilyNames.Values.FirstOrDefault() ?? family.Source,
                         Source = family.Source,
                         Family = family
                     });
@@ -145,7 +426,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     var imported = Fonts.GetFontFamilies(directory, Path.GetFileName(path)).FirstOrDefault();
 
                     if (imported is not null)
-                        list.Insert(1, new FontChoice { Name = "Imported: " + imported.Source, Source = null, Family = imported });
+                        list.Insert(1, new FontChoice { Name = "Imported: " + imported.Source, Family = imported });
                 }
                 catch (Exception) { }
             }
@@ -160,158 +441,21 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _loading = false;
         }
 
-        private void ThemeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_loading || ThemeList.SelectedItem is not ThemeEntry entry) return;
-
-            _isPreset = entry.IsPreset;
-
-            // A copy, so editing never writes into a preset or an unsaved theme.
-            _draft = entry.IsPreset ? entry.Theme.Clone() : entry.Theme.Clone();
-
-            // Pressing a theme applies it there and then.
-            ThemeManager.Apply(entry.Theme);
-
-            UpdateFields();
-        }
-
-        private void New_Click(object sender, RoutedEventArgs e)
-        {
-            _isPreset = false;
-            _draft = new LauncherTheme { Name = NextName() };
-
-            _loading = true;
-            ThemeList.SelectedItem = null;
-            _loading = false;
-
-            UpdateFields();
-        }
-
-        private string NextName()
-        {
-            for (int index = 1; index < 100; index++)
-            {
-                string name = index == 1 ? "My theme" : $"My theme {index}";
-
-                if (ThemeManager.Find(name) is null)
-                    return name;
-            }
-
-            return "My theme";
-        }
-
-        private void Accent_Click(object sender, RoutedEventArgs e)
-        {
-            Picker.SelectedColor = ParseColour(_draft.AccentColor);
-            ColorPopup.IsOpen = true;
-        }
-
-        private void Picker_ColorChanged(object? sender, EventArgs e)
-        {
-            var colour = Picker.SelectedColor;
-
-            _draft.AccentColor = $"#{colour.R:X2}{colour.G:X2}{colour.B:X2}";
-            AccentSwatch.Background = new SolidColorBrush(colour);
-            AccentText.Text = _draft.AccentColor.ToUpperInvariant();
-
-            // Show the new colour straight away, on every open window.
-            ThemeManager.PreviewAccent(colour);
-        }
-
-        private void PickBackground_Click(object sender, RoutedEventArgs e)
-        {
-            var dialog = new OpenFileDialog
-            {
-                Title = "Choose a background",
-                Filter = "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|All files (*.*)|*.*"
-            };
-
-            if (dialog.ShowDialog() != true) return;
-
-            _draft.BackgroundImage = dialog.FileName;
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void ClearBackground_Click(object sender, RoutedEventArgs e)
-        {
-            _draft.BackgroundImage = null;
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void PickIcon_Click(object sender, RoutedEventArgs e)
-        {
-            var dialog = new OpenFileDialog
-            {
-                Title = "Choose a launcher icon",
-                Filter = "Images (*.png;*.jpg;*.ico)|*.png;*.jpg;*.ico|All files (*.*)|*.*"
-            };
-
-            if (dialog.ShowDialog() != true) return;
-
-            _draft.IconPath = dialog.FileName;
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void ClearIcon_Click(object sender, RoutedEventArgs e)
-        {
-            _draft.IconPath = null;
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void PickFont_Click(object sender, RoutedEventArgs e)
-        {
-            var dialog = new OpenFileDialog
-            {
-                Title = "Choose a font",
-                Filter = "Fonts (*.ttf;*.otf)|*.ttf;*.otf"
-            };
-
-            if (dialog.ShowDialog() != true) return;
-
-            _draft.FontPath = dialog.FileName;
-            _draft.FontFamily = null;
-
-            BuildFontList();
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void FontBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_loading || FontBox.SelectedItem is not FontChoice choice) return;
-
-            // Picking an installed font clears an imported file, and the other way round.
-            if (choice.Name.StartsWith("Imported:", StringComparison.Ordinal))
-                return;
-
-            _draft.FontPath = null;
-            _draft.FontFamily = choice.Source;
-
-            ThemeManager.Apply(_draft);
-            UpdateFields();
-        }
-
-        private void ReadFields()
-        {
-            string name = NameBox.Text.Trim();
-            _draft.Name = name.Length == 0 ? "My theme" : name[..Math.Min(name.Length, 60)];
-            _draft.BackgroundOpacity = OpacitySlider.Value;
-        }
+        // ------------------------------------------------------- save/delete
 
         private void SaveAs_Click(object sender, RoutedEventArgs e)
         {
-            ReadFields();
+            string name = NameBox.Text.Trim();
 
-            if (_isPreset)
+            if (_isPreset || name.Length == 0 || ThemeManager.Find(name) is not null)
             {
-                // Copying a preset is fine; it just needs its own name.
                 _draft = _draft.Clone();
                 _draft.Name = NextName();
                 NameBox.Text = _draft.Name;
+            }
+            else
+            {
+                _draft.Name = name;
             }
 
             if (!ThemeManager.Store(_draft.Clone()))
@@ -321,26 +465,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             }
 
             _isPreset = false;
-            RefreshAll();
-        }
+            _savedName = _draft.Name;
 
-        private void Update_Click(object sender, RoutedEventArgs e)
-        {
-            ReadFields();
-
-            if (_isPreset || ThemeManager.IsPreset(_draft.Name))
-            {
-                Frontend.ShowMessageBox("The Default theme is built in and cannot be changed. Use Save as new to keep a copy of your own.", MessageBoxImage.Information);
-                return;
-            }
-
-            if (ThemeManager.Find(_draft.Name) is null)
-            {
-                Frontend.ShowMessageBox("That name is not saved yet. Use Save as new.", MessageBoxImage.Information);
-                return;
-            }
-
-            ThemeManager.Store(_draft.Clone());
             RefreshAll();
         }
 
@@ -361,22 +487,22 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (Frontend.ShowMessageBox($"Delete \"{entry.Name}\"?", MessageBoxImage.Question, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
                 return;
 
+            _saveTimer.Stop();
             ThemeManager.Delete(entry.Theme);
 
             _draft = ThemeManager.Default.Clone();
             _isPreset = true;
+            _savedName = null;
             RefreshAll();
         }
 
         private void Export_Click(object sender, RoutedEventArgs e)
         {
-            ReadFields();
-
             var dialog = new SaveFileDialog
             {
                 Title = "Export theme",
                 Filter = "BuffStrap theme (*.buffstrap)|*.buffstrap",
-                FileName = _draft.Name + ".buffstrap"
+                FileName = NameBox.Text.Trim() + ".buffstrap"
             };
 
             if (dialog.ShowDialog() != true) return;
@@ -406,23 +532,37 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             {
                 var theme = ThemeManager.Import(dialog.FileName);
 
-                if (ThemeManager.Store(theme))
-                {
-                    _draft = theme.Clone();
-                    _isPreset = false;
-                    ThemeManager.Apply(_draft);
-                    RefreshAll();
-                    Frontend.ShowMessageBox($"\"{theme.Name}\" was added to your themes and applied.", MessageBoxImage.Information);
-                }
-                else
+                if (!ThemeManager.Store(theme))
                 {
                     Frontend.ShowMessageBox("The theme was read, but you already have 15 saved. Delete one and import again.", MessageBoxImage.Warning);
+                    return;
                 }
+
+                _draft = theme.Clone();
+                _isPreset = false;
+                _savedName = theme.Name;
+
+                ThemeManager.Apply(_draft);
+                RefreshAll();
+
+                Frontend.ShowMessageBox($"\"{theme.Name}\" was added to your themes and applied.", MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 Frontend.ShowMessageBox("That theme file could not be used.\n\n" + ex.Message, MessageBoxImage.Error);
             }
+        }
+
+        private static Color ParseColour(string? hex)
+        {
+            try
+            {
+                if (hex is not null)
+                    return (Color)ColorConverter.ConvertFromString(hex);
+            }
+            catch (Exception) { }
+
+            return Color.FromRgb(0xA3, 0x4D, 0x54);
         }
     }
 }

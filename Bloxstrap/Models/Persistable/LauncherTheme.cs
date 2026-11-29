@@ -8,7 +8,17 @@ namespace Bloxstrap.Models.Persistable
     public class LauncherTheme
     {
         public string Name { get; set; } = "New theme";
-        public string AccentColor { get; set; } = "#FF4D68";
+
+        /// <summary>Buttons, highlights and the accent every window is painted with.</summary>
+        public string AccentColor { get; set; } = "#A34D54";
+
+        /// <summary>Two colours for a button gradient; both empty means a flat accent.</summary>
+        public string? ButtonStartColor { get; set; }
+        public string? ButtonEndColor { get; set; }
+
+        /// <summary>Background of settings panels and dialogs.</summary>
+        public string? PanelColor { get; set; }
+
         public string? BackgroundImage { get; set; }
         public double BackgroundOpacity { get; set; } = 0.35;
         public string? IconPath { get; set; }

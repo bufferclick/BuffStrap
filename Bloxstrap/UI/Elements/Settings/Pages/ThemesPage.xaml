@@ -6,9 +6,9 @@
       Title="Themes"
       Scrollable="True">
     <StackPanel Margin="0,0,14,14">
-        <TextBlock Text="Click a theme to use it straight away. You can keep up to 15 of your own; the built-in Default theme is always there and cannot be changed or deleted."
+        <TextBlock Text="Click a theme to use it, and change anything you like — every edit shows up straight away. Your own themes are saved as you go, so there is no save button to remember; the built-in Default theme cannot be changed or deleted."
                    FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <TextBlock Text="Your themes are saved on this PC as plain settings. Only an exported .buffstrap file is encrypted, so a theme you share with a friend cannot be tampered with."
+        <TextBlock Text="Themes are stored on this PC as plain settings. Only an exported .buffstrap file is encrypted, so a theme you share with a friend cannot be tampered with."
                    FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
         <Grid Margin="0,18,0,0">
@@ -19,7 +19,7 @@
 
             <StackPanel>
                 <TextBlock Text="THEMES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <ListBox x:Name="ThemeList" Height="330" Margin="0,7,0,0" Background="Transparent"
+                <ListBox x:Name="ThemeList" Height="360" Margin="0,7,0,0" Background="Transparent"
                          BorderThickness="0" SelectionChanged="ThemeList_SelectionChanged"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Themes">
                     <ListBox.ItemTemplate>
@@ -46,48 +46,68 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Margin="22,0,0,0">
-                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. It cannot be changed or deleted — use Save as new to keep a copy of your own."
+                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. Changes you make here are a preview only — use Save as new to keep them."
                            FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
                 <TextBlock Text="THEME NAME" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <ui:TextBox x:Name="NameBox" Margin="0,7,0,0" PlaceholderText="My theme" AutomationProperties.Name="Theme name" />
+                <ui:TextBox x:Name="NameBox" Margin="0,7,0,0" PlaceholderText="My theme"
+                            TextChanged="NameBox_TextChanged" AutomationProperties.Name="Theme name" />
+                <TextBlock x:Name="NameHint" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
                 <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Button x:Name="AccentButton" Padding="0" BorderThickness="0" Background="Transparent"
-                            ToolTip="Pick a colour" Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the accent colour"
+                            Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
                         <Border x:Name="AccentSwatch" Width="32" Height="32" CornerRadius="8" Background="#A34D54" />
                     </Button>
                     <TextBlock x:Name="AccentText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
-                <Popup x:Name="ColorPopup" AllowsTransparency="True" StaysOpen="False" Placement="Bottom"
-                       PlacementTarget="{Binding ElementName=AccentButton}" HorizontalOffset="0" VerticalOffset="8">
-                    <Border Background="{DynamicResource ApplicationBackgroundBrush}"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="9" Padding="12">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.3" />
-                        </Border.Effect>
-                        <controls:ColorPicker x:Name="Picker" ColorChanged="Picker_ColorChanged" />
-                    </Border>
-                </Popup>
+                <TextBlock Text="BUTTON GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Gradient start"
+                            Click="GradientStart_Click" AutomationProperties.Name="Gradient start colour">
+                        <Border x:Name="GradientStartSwatch" Width="32" Height="32" CornerRadius="8" />
+                    </Button>
+                    <TextBlock Text="to" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Gradient end"
+                            Click="GradientEnd_Click" AutomationProperties.Name="Gradient end colour">
+                        <Border x:Name="GradientEndSwatch" Width="32" Height="32" CornerRadius="8" />
+                    </Button>
+                    <ui:Button Content="Clear" Margin="10,0,0,0" Click="GradientClear_Click" />
+                    <TextBlock x:Name="GradientText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" MaxWidth="200"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <TextBlock Text="PANEL COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Panel colour"
+                            Click="Panel_Click" AutomationProperties.Name="Panel colour">
+                        <Border x:Name="PanelSwatch" Width="32" Height="32" CornerRadius="8" Background="#202020" />
+                    </Button>
+                    <ui:Button Content="Clear" Margin="10,0,0,0" Click="PanelClear_Click" />
+                    <TextBlock x:Name="PanelText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
 
                 <TextBlock Text="BACKGROUND (IMAGE OR GIF)" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <ui:Button Content="Choose image" Click="PickBackground_Click" />
                     <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearBackground_Click" />
                     <TextBlock x:Name="BackgroundText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="220"
+                               TextTrimming="CharacterEllipsis" MaxWidth="200"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
                 <TextBlock Text="BACKGROUND OPACITY" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <Slider x:Name="OpacitySlider" Width="220" Minimum="0" Maximum="1" TickFrequency="0.05"
-                            IsSnapToTickEnabled="True" Value="0.35" />
+                            IsSnapToTickEnabled="True" Value="0.35" ValueChanged="Opacity_Changed" />
                     <TextBlock x:Name="OpacityText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
@@ -97,7 +117,7 @@
                     <ui:Button Content="Choose icon" Click="PickIcon_Click" />
                     <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearIcon_Click" />
                     <TextBlock x:Name="IconText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="220"
+                               TextTrimming="CharacterEllipsis" MaxWidth="200"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
@@ -118,13 +138,21 @@
 
                 <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
                     <ui:Button Content="Save as new" Appearance="Primary" Click="SaveAs_Click" />
-                    <ui:Button Content="Update saved" Margin="8,0,0,0" Click="Update_Click" />
                     <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                    <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Click="Export_Click" />
+                    <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Margin="8,0,0,0" Click="Export_Click" />
                     <ui:Button Content="Import .buffstrap" Icon="FolderOpen16" Margin="8,0,0,0" Click="Import_Click" />
                 </StackPanel>
+
+                <Popup x:Name="ColorPopup" AllowsTransparency="True" StaysOpen="False" Placement="Bottom" VerticalOffset="8">
+                    <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="9" Padding="12">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.3" />
+                        </Border.Effect>
+                        <controls:ColorPicker x:Name="Picker" ColorChanged="Picker_ColorChanged" />
+                    </Border>
+                </Popup>
             </StackPanel>
         </Grid>
     </StackPanel>

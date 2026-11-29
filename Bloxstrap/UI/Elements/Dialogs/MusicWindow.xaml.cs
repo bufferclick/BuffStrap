@@ -1,71 +1,56 @@
 using Bloxstrap.UI.Elements.Base;
+using Bloxstrap.Utility;
 using Microsoft.Win32;
+using System.Diagnostics;
 using System.Windows;
 
 namespace Bloxstrap.UI.Elements.Dialogs
 {
-    /// <summary>Import and manage the launcher's music playlist.</summary>
+    /// <summary>Import, order and play the launcher's music.</summary>
     public partial class MusicWindow : WpfUiWindow
     {
-        private List<string> _tracks = new();
+        private bool _loading;
 
         public MusicWindow()
         {
             InitializeComponent();
 
             Loaded += (_, _) => Refresh();
-            Bloxstrap.Utility.MusicPlayer.Changed += OnMusicChanged;
-            Closed += (_, _) => Bloxstrap.Utility.MusicPlayer.Changed -= OnMusicChanged;
+            MusicPlayer.Changed += OnMusicChanged;
+            Closed += (_, _) => MusicPlayer.Changed -= OnMusicChanged;
         }
 
         private void OnMusicChanged(object? sender, EventArgs e) => Dispatcher.Invoke(Refresh);
 
         private void Refresh()
         {
+            _loading = true;
+
             EnableBox.IsChecked = App.Settings.Prop.MusicEnabled;
+            ShuffleBox.IsChecked = App.Settings.Prop.MusicShuffle;
+            VolumeSlider.Value = MusicPlayer.Volume;
 
-            _tracks = Bloxstrap.Utility.MusicPlayer.Tracks().ToList();
+            string? selected = (TrackList.SelectedItem as MusicTrack)?.Path;
 
-            int selected = TrackList.SelectedIndex;
+            TrackList.ItemsSource = MusicPlayer.Playlist();
+            TrackList.SelectedItem = selected is null
+                ? MusicPlayer.Current
+                : TrackList.Items.Cast<MusicTrack>().FirstOrDefault(x => x.Path == selected);
 
-            TrackList.Items.Clear();
-            foreach (string track in _tracks)
-                TrackList.Items.Add(Path.GetFileNameWithoutExtension(track));
+            _loading = false;
 
-            if (selected >= 0 && selected < _tracks.Count)
-                TrackList.SelectedIndex = selected;
+            PlayPauseButton.Content = MusicPlayer.IsPlaying ? "Pause" : "Play";
 
-            bool playing = Bloxstrap.Utility.MusicPlayer.IsPlaying && !Bloxstrap.Utility.MusicPlayer.IsPaused;
-            PlayPauseButton.Content = playing ? "Pause" : "Play";
-
-            string? error = Bloxstrap.Utility.MusicPlayer.LastError;
-            string? current = Bloxstrap.Utility.MusicPlayer.CurrentName;
+            string? error = MusicPlayer.LastError;
+            string? current = MusicPlayer.CurrentName;
 
             NowPlayingText.Text = error is not null
                 ? "Problem: " + error
-                : current is not null ? "Playing: " + current : "Nothing playing";
-
-            StatusText.Text = _tracks.Count == 0
-                ? "No tracks yet. Add MP3, WAV, M4A or FLAC files."
-                : $"{_tracks.Count} track(s).";
-        }
-
-        private void PlayPause_Click(object sender, RoutedEventArgs e)
-        {
-            if (_tracks.Count == 0)
-            {
-                StatusText.Text = "Add a track first.";
-                return;
-            }
-
-            Bloxstrap.Utility.MusicPlayer.TogglePause();
-            Refresh();
-        }
-
-        private void Next_Click(object sender, RoutedEventArgs e)
-        {
-            Bloxstrap.Utility.MusicPlayer.Next();
-            Refresh();
+                : MusicPlayer.Playlist().Count == 0
+                    ? "No tracks yet. Add MP3, WAV, M4A or FLAC files."
+                    : current is null
+                        ? "Ready to play."
+                        : (MusicPlayer.IsPlaying ? "Playing: " : MusicPlayer.IsPaused ? "Paused: " : "Next: ") + current;
         }
 
         private void Enable_Click(object sender, RoutedEventArgs e)
@@ -74,10 +59,48 @@ namespace Bloxstrap.UI.Elements.Dialogs
             App.Settings.Save();
 
             if (App.Settings.Prop.MusicEnabled)
-                Bloxstrap.Utility.MusicPlayer.Start(TimeSpan.FromSeconds(1));
+                MusicPlayer.Play(TimeSpan.FromSeconds(1));
             else
-                Bloxstrap.Utility.MusicPlayer.FadeOutAndStop(TimeSpan.FromSeconds(0.8));
+                MusicPlayer.FadeOutAndStop(TimeSpan.FromMilliseconds(700));
 
+            Refresh();
+        }
+
+        private void Shuffle_Click(object sender, RoutedEventArgs e)
+        {
+            App.Settings.Prop.MusicShuffle = ShuffleBox.IsChecked == true;
+            App.Settings.Save();
+        }
+
+        private void Volume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading) return;
+
+            MusicPlayer.Volume = (int)Math.Round(VolumeSlider.Value);
+            App.Settings.Save();
+        }
+
+        private void PlayPause_Click(object sender, RoutedEventArgs e)
+        {
+            if (App.Settings.Prop.MusicEnabled != true && MusicPlayer.Playlist().Count > 0)
+            {
+                App.Settings.Prop.MusicEnabled = true;
+                App.Settings.Save();
+            }
+
+            MusicPlayer.TogglePlayPause();
+            Refresh();
+        }
+
+        private void Next_Click(object sender, RoutedEventArgs e)
+        {
+            MusicPlayer.Next();
+            Refresh();
+        }
+
+        private void Previous_Click(object sender, RoutedEventArgs e)
+        {
+            MusicPlayer.Previous();
             Refresh();
         }
 
@@ -92,26 +115,62 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             if (dialog.ShowDialog() != true) return;
 
-            int added = Bloxstrap.Utility.MusicPlayer.Import(dialog.FileNames);
-            StatusText.Text = added == 0 ? "Those files were not usable audio." : $"Added {added} track(s).";
+            int added = MusicPlayer.Import(dialog.FileNames);
             Refresh();
+
+            NowPlayingText.Text = added == 0
+                ? "Those files were not usable audio."
+                : $"Added {added} track(s).";
         }
 
         private void Remove_Click(object sender, RoutedEventArgs e)
         {
-            int index = TrackList.SelectedIndex;
-            if (index < 0 || index >= _tracks.Count) return;
-
-            string track = _tracks[index];
+            if (TrackList.SelectedItem is not MusicTrack track)
+            {
+                NowPlayingText.Text = "Pick a track first.";
+                return;
+            }
 
             var confirm = Frontend.ShowMessageBox(
-                "Remove \"" + Path.GetFileNameWithoutExtension(track) + "\" from the playlist and delete its copy in BuffStrap?",
+                $"Remove \"{track.Title}\" from the playlist and delete its copy in BuffStrap?",
                 MessageBoxImage.Question, MessageBoxButton.YesNo);
 
             if (confirm != MessageBoxResult.Yes) return;
 
-            Bloxstrap.Utility.MusicPlayer.Remove(track);
+            MusicPlayer.Remove(track.Path);
             Refresh();
+        }
+
+        private void Up_Click(object sender, RoutedEventArgs e) => Shift(-1);
+
+        private void Down_Click(object sender, RoutedEventArgs e) => Shift(1);
+
+        private void Shift(int delta)
+        {
+            if (TrackList.SelectedItem is not MusicTrack track)
+            {
+                NowPlayingText.Text = "Pick a track first.";
+                return;
+            }
+
+            MusicPlayer.Move(track.Path, delta);
+
+            TrackList.ItemsSource = MusicPlayer.Playlist();
+            TrackList.SelectedItem = TrackList.Items.Cast<MusicTrack>()
+                .FirstOrDefault(x => x.Path == track.Path);
+        }
+
+        private void Folder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Directory.CreateDirectory(MusicPlayer.Root);
+                Process.Start("explorer.exe", MusicPlayer.Root);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("MusicWindow::Folder", ex.Message);
+            }
         }
 
         private void Done_Click(object sender, RoutedEventArgs e) => Close();

@@ -25,6 +25,7 @@ namespace Bloxstrap.UI.Elements.Controls
         private bool _draggingSpectrum;
         private bool _draggingHue;
         private bool _updating;
+        private DateTime _lastEmit = DateTime.MinValue;
 
         public ColorPicker()
         {
@@ -81,8 +82,22 @@ namespace Bloxstrap.UI.Elements.Controls
 
             SyncFromColor(colour);
 
-            if (raise)
-                ColorChanged?.Invoke(this, EventArgs.Empty);
+            if (!raise)
+                return;
+
+            // Dragging fires dozens of times a second; the app only needs a few of
+            // those to look live, and the rest just cost frames.
+            var now = DateTime.UtcNow;
+            if ((_draggingSpectrum || _draggingHue) && (now - _lastEmit).TotalMilliseconds < 60)
+                return;
+
+            Emit();
+        }
+
+        private void Emit()
+        {
+            _lastEmit = DateTime.UtcNow;
+            ColorChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>Pulls hue, saturation and brightness out of a colour and redraws.</summary>
@@ -137,8 +152,12 @@ namespace Bloxstrap.UI.Elements.Controls
 
         private void Spectrum_Up(object sender, MouseButtonEventArgs e)
         {
+            bool wasDragging = _draggingSpectrum;
             _draggingSpectrum = false;
             Spectrum.ReleaseMouseCapture();
+
+            if (wasDragging)
+                Emit();
         }
 
         private void Spectrum_Leave(object sender, MouseEventArgs e)
@@ -165,6 +184,7 @@ namespace Bloxstrap.UI.Elements.Controls
             if (!_draggingHue) return;
             _draggingHue = false;
             if (HueBar.IsMouseCaptured) HueBar.ReleaseMouseCapture();
+            Emit();
         }
 
         private void Hue_Leave(object sender, MouseEventArgs e)
