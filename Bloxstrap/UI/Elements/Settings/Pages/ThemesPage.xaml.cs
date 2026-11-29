@@ -128,8 +128,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 ? "Flat accent"
                 : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {(end).ToString()[3..]}";
 
-            var panel = ParseColour(_draft.PanelColor);
-            PanelSwatch.Background = new SolidColorBrush(panel ?? Color.FromRgb(0x20, 0x20, 0x20));
+            var panel = ParseColour(_draft.PanelColor ?? "#202020");
+            PanelSwatch.Background = new SolidColorBrush(panel);
             PanelText.Text = _draft.PanelColor?.ToUpperInvariant() ?? "Default";
 
             OpacitySlider.Value = _draft.BackgroundOpacity;

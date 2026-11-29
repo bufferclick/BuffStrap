@@ -265,7 +265,7 @@ namespace Bloxstrap.Utility
             var windows = Application.Current?.Windows;
             if (windows is null) return;
 
-            Brush backdrop = _backgroundBrush ?? Brushes.Transparent;
+            Brush backdrop = (Brush?)_backgroundBrush ?? Brushes.Transparent;
 
             foreach (Window window in windows)
             {
