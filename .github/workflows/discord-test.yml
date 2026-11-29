@@ -19,7 +19,11 @@ on:
       tag:
         description: Version tag to show in the message
         required: true
-        default: v1.8.1-alpha.1
+        default: v1.8.2-alpha.2
+      delete_id:
+        description: Optional message id to delete before posting (replaces a bad card)
+        required: false
+        default: ''
 
 jobs:
   notify:
@@ -36,6 +40,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           ALPHA_WEBHOOK: ${{ secrets.DISCORD_ALPHA_WEBHOOK }}
           STABLE_WEBHOOK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
+          DELETE_ID: ${{ inputs.delete_id }}
         run: |
           set -u
 
@@ -58,6 +63,17 @@ jobs:
           zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
           id=$(printf '%s' "$TAG" | sha256sum | cut -c1-32)
           page="https://buff.is-cool.dev/alpha/$id/"
+
+          # A webhook may delete the messages it posted itself, which is how a card
+          # with the wrong content is replaced instead of piling up.
+          if [ -n "${DELETE_ID:-}" ]; then
+            base=${webhook%%\?*}
+            wh_id=$(printf '%s' "$base" | sed -E 's#.*/webhooks/([0-9]+)/.*#\1#')
+            wh_token=${base##*webhooks/"$wh_id"/}
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+              "https://discord.com/api/v10/webhooks/$wh_id/$wh_token/messages/$DELETE_ID" || true)
+            echo "::notice title=Discord::Deleted old message $DELETE_ID (HTTP $code)."
+          fi
 
           body=$(bash site/tools/discord-announce.sh "$TARGET" "$TAG" "$page" "$zip")
 
