@@ -1,13 +1,13 @@
 // Renders the alpha tester credits from site/data/testers.json, which CI writes
-// from Discord. The list is re-read every couple of minutes and the file is
-// requested with a unique query string, so a tester added or removed in Discord
-// shows up here without anyone needing to reload or wait on a cached copy.
+// from Discord. The list is checked every second, always against a unique URL so
+// no cache can serve an old copy, and it is only redrawn when it really changed.
 (() => {
   const section = document.querySelector('[data-testers]');
   const list = document.querySelector('[data-tester-list]');
   if (!section || !list) return;
 
-  const refresh = 120000;
+  const refresh = 1000;
+  let lastSeen = '';
 
   function render(testers) {
     list.replaceChildren();
@@ -48,6 +48,12 @@
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
         const testers = Array.isArray(data?.testers) ? data.testers : [];
+        const signature = JSON.stringify(testers);
+
+        // A second on second poll should not rebuild the list for nothing.
+        if (signature === lastSeen) return;
+
+        lastSeen = signature;
         render(testers);
       })
       .catch(() => { /* Keep whatever is already shown. */ })
