@@ -65,6 +65,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
         }
 
         private bool _suppressVolumeChange;
+        private MusicWindow? _musicWindow;
 
         private void WireMusic()
         {
@@ -101,18 +102,37 @@ namespace Bloxstrap.UI.Elements.Dialogs
         {
             if (!App.Settings.Prop.MusicEnabled || MusicPlayer.Playlist().Count == 0)
             {
-                new MusicWindow { Owner = this }.ShowDialog();
-                UpdateMusicBar();
+                OpenMusicWindow();
                 return;
             }
 
             MusicPlayer.TogglePlayPause();
         }
 
-        private void MusicLibrary_Click(object sender, RoutedEventArgs e)
+        private void MusicLibrary_Click(object sender, RoutedEventArgs e) => OpenMusicWindow();
+
+        /// <summary>
+        /// The music library is a modeless tool window. Showing it modally disabled
+        /// the launch menu underneath, which looked like BuffStrap had frozen.
+        /// </summary>
+        private void OpenMusicWindow()
         {
-            new MusicWindow { Owner = this }.ShowDialog();
-            UpdateMusicBar();
+            if (_musicWindow is not null)
+            {
+                if (_musicWindow.WindowState == WindowState.Minimized)
+                    _musicWindow.WindowState = WindowState.Normal;
+
+                _musicWindow.Activate();
+                return;
+            }
+
+            _musicWindow = new MusicWindow { Owner = this };
+            _musicWindow.Closed += (_, _) =>
+            {
+                _musicWindow = null;
+                UpdateMusicBar();
+            };
+            _musicWindow.Show();
         }
 
         private void MusicVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

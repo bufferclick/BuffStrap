@@ -53,7 +53,8 @@
             </Grid.ColumnDefinitions>
             <!--gotta fix that overflow-->
             <ui:AutoSuggestBox Grid.Row="0" Grid.Column="0" PlaceholderText="Search" Margin="0,0,12,8" TextChanged="AutoSuggestBoxTextChanged" Width="250"/>
-            <ui:NavigationFluent x:Name="RootNavigation" Grid.Row="1" Grid.Column="0" Margin="0,0,12,0" Frame="{Binding ElementName=RootFrame}" SelectedPageIndex="0">
+            <Grid Grid.Row="1" Grid.Column="0" Margin="0,0,12,0" ClipToBounds="True">
+                <ui:NavigationFluent x:Name="RootNavigation" Frame="{Binding ElementName=RootFrame}" SelectedPageIndex="0">
                 <ui:NavigationFluent.Items>
                     <ui:NavigationItem Content="{x:Static resources:Strings.Menu_Integrations_Title}" PageType="{x:Type pages:IntegrationsPage}" Icon="Add28" Tag="integrations" />
                     <ui:NavigationItem Content="{x:Static resources:Strings.Menu_Behaviour_Title}" PageType="{x:Type pages:BehaviourPage}" Icon="PlaySettings20" Tag="bootstrapper" />
@@ -71,7 +72,13 @@
                 <ui:NavigationFluent.Footer>
                     <ui:NavigationItem Content="{x:Static resources:Strings.Menu_About_Title}" Icon="FoodFish24" Margin="0,0,0,12" Command="{Binding OpenAboutCommand, Mode=OneTime}" />
                 </ui:NavigationFluent.Footer>
-            </ui:NavigationFluent>
+                </ui:NavigationFluent>
+                <Canvas x:Name="NavigationSelectionCanvas" IsHitTestVisible="False" Panel.ZIndex="5">
+                    <Border x:Name="NavigationSelectionOutline" Width="0" Height="0" CornerRadius="7"
+                            BorderThickness="1.5" BorderBrush="{DynamicResource SystemAccentBrush}"
+                            Background="Transparent" Opacity="0.85" />
+                </Canvas>
+            </Grid>
 
             <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="1">
                 <Grid.RowDefinitions>

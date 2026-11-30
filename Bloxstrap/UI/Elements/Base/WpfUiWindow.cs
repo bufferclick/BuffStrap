@@ -133,7 +133,14 @@ namespace Bloxstrap.UI.Elements.Base
                     isTitleBarClick = true;
                     break;
                 }
-                clickedElement = VisualTreeHelper.GetParent(clickedElement);
+                // Mouse events from editable text are often sourced from a
+                // ContentElement (for example, a Run inside a TextBox), which is
+                // not valid input to VisualTreeHelper.GetParent. Walk the right
+                // tree for each element type so typing and slider interaction can
+                // never throw out of the preview mouse handler.
+                clickedElement = clickedElement is Visual or System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(clickedElement)
+                    : LogicalTreeHelper.GetParent(clickedElement);
             }
 
             if (isTitleBarClick)
@@ -163,6 +170,14 @@ namespace Bloxstrap.UI.Elements.Base
                 e.Handled = true;
             }
             base.OnPreviewMouseLeftButtonUp(e);
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            // If focus changes or a control takes capture during a drag, never leave
+            // the window in a state that consumes the next click.
+            _isManualDrag = false;
+            base.OnLostMouseCapture(e);
         }
 
         protected override void OnPreviewMouseMove(MouseEventArgs e)

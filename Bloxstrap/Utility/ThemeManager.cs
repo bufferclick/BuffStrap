@@ -29,7 +29,7 @@ namespace Bloxstrap.Utility
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
 
         private static DispatcherTimer? _gifTimer;
-        private static ImageBrush? _backgroundBrush;
+        private static Brush? _backgroundBrush;
         private static int _gifFrame;
         private static string? _backgroundPath;
         private static int _backgroundToken;
@@ -141,6 +141,11 @@ namespace Bloxstrap.Utility
             Active = theme;
             SetAccent(ParseColour(theme?.AccentColor) ?? FallbackAccent);
             ApplyBrushes(theme);
+
+            // Keep the preview responsive while either gradient stop is being
+            // adjusted. An image, when selected, always takes precedence.
+            if (string.IsNullOrWhiteSpace(theme?.BackgroundImage))
+                ApplyBackgroundGradient(theme);
         }
 
         /// <summary>Changes how strong the background is without decoding it again.</summary>
@@ -422,9 +427,9 @@ namespace Bloxstrap.Utility
             string? requested = theme?.BackgroundImage;
 
             // Same picture, only the opacity moved: no decode, no new frames.
-            if (requested is not null && requested == _backgroundPath && _backgroundBrush is not null)
+            if (requested is not null && requested == _backgroundPath && _backgroundBrush is ImageBrush existingBrush)
             {
-                _backgroundBrush.Opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
+                existingBrush.Opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
                 return;
             }
 
@@ -438,7 +443,10 @@ namespace Bloxstrap.Utility
             _backgroundPath = null;
 
             if (requested is not string path || !File.Exists(path))
+            {
+                ApplyBackgroundGradient(theme);
                 return;
+            }
             double opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
 
             var worker = new Thread(() => DecodeBackground(path, opacity, token))
@@ -449,6 +457,36 @@ namespace Bloxstrap.Utility
 
             worker.SetApartmentState(ApartmentState.STA);
             worker.Start();
+        }
+
+        /// <summary>Builds the optional, editable backdrop gradient without decoding any assets.</summary>
+        private static void ApplyBackgroundGradient(LauncherTheme? theme)
+        {
+            // Any old decoder or animated image must not be allowed to replace the
+            // gradient after the user has selected a non-image background.
+            ++_backgroundToken;
+            _gifTimer?.Stop();
+            _gifTimer = null;
+            _backgroundPath = null;
+
+            Color? start = ParseColour(theme?.BackgroundStartColor);
+            Color? end = ParseColour(theme?.BackgroundEndColor);
+
+            if (start is null && end is null)
+            {
+                _backgroundBrush = null;
+            }
+            else
+            {
+                Color first = start ?? end!.Value;
+                Color last = end ?? start!.Value;
+                _backgroundBrush = new LinearGradientBrush(first, last, new Point(0, 0), new Point(1, 1))
+                {
+                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 1, 0, 1)
+                };
+            }
+
+            RefreshWindows(restyle: false);
         }
 
         private static void DecodeBackground(string path, double opacity, int token)
@@ -519,7 +557,7 @@ namespace Bloxstrap.Utility
                         Stretch = Stretch.UniformToFill,
                         AlignmentX = AlignmentX.Center,
                         AlignmentY = AlignmentY.Center,
-                        Opacity = opacity
+                        Opacity = Math.Clamp(Active?.BackgroundOpacity ?? opacity, 0, 1)
                     };
 
                     _backgroundBrush = brush;

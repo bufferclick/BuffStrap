@@ -98,6 +98,26 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
+                <TextBlock Text="BACKGROUND GRADIENT (OPTIONAL)" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Used when no image is selected. Choose both colours for a smooth diagonal gradient."
+                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Background gradient start"
+                            Click="BackgroundStart_Click" AutomationProperties.Name="Background gradient start colour">
+                        <Border x:Name="BackgroundStartSwatch" Width="32" Height="32" CornerRadius="8" />
+                    </Button>
+                    <TextBlock Text="to" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Background gradient end"
+                            Click="BackgroundEnd_Click" AutomationProperties.Name="Background gradient end colour">
+                        <Border x:Name="BackgroundEndSwatch" Width="32" Height="32" CornerRadius="8" />
+                    </Button>
+                    <ui:Button Content="Clear" Margin="10,0,0,0" Click="BackgroundGradientClear_Click" />
+                    <TextBlock x:Name="BackgroundGradientText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" MaxWidth="200"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
                 <TextBlock Text="BACKGROUND (IMAGE OR GIF)" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <ui:Button Content="Choose image" Click="PickBackground_Click" />
@@ -108,6 +128,8 @@
                 </StackPanel>
 
                 <TextBlock Text="BACKGROUND OPACITY" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Controls the image or custom gradient strength over the launcher."
+                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <Slider x:Name="OpacitySlider" Width="220" Minimum="0" Maximum="1" TickFrequency="0.05"
                             IsSnapToTickEnabled="True" Value="0.35" ValueChanged="Opacity_Changed" />

@@ -40,7 +40,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             Accent,
             GradientStart,
             GradientEnd,
-            Panel
+            Panel,
+            BackgroundStart,
+            BackgroundEnd
         }
 
         private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -134,6 +136,14 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             var panel = ParseColour(_draft.PanelColor ?? "#202020");
             PanelSwatch.Background = new SolidColorBrush(panel);
             PanelText.Text = _draft.PanelColor?.ToUpperInvariant() ?? "Default";
+
+            var backgroundStart = ParseColour(_draft.BackgroundStartColor ?? "#202020");
+            var backgroundEnd = ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020");
+            BackgroundStartSwatch.Background = new SolidColorBrush(backgroundStart);
+            BackgroundEndSwatch.Background = new SolidColorBrush(backgroundEnd);
+            BackgroundGradientText.Text = _draft.BackgroundStartColor is null && _draft.BackgroundEndColor is null
+                ? "None"
+                : $"{_draft.BackgroundStartColor ?? _draft.BackgroundEndColor} to {_draft.BackgroundEndColor ?? _draft.BackgroundStartColor}";
 
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
@@ -271,6 +281,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private void GradientStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientStart);
         private void GradientEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientEnd);
         private void Panel_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Panel);
+        private void BackgroundStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundStart);
+        private void BackgroundEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundEnd);
 
         private void OpenPicker(object sender, ColourTarget target)
         {
@@ -281,6 +293,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor),
                 ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor),
                 ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
+                ColourTarget.BackgroundStart => ParseColour(_draft.BackgroundStartColor ?? _draft.BackgroundEndColor ?? "#202020"),
+                ColourTarget.BackgroundEnd => ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020"),
                 _ => ParseColour(_draft.AccentColor)
             };
 
@@ -313,6 +327,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     PanelText.Text = hex.ToUpperInvariant();
                     break;
 
+                case ColourTarget.BackgroundStart:
+                    _draft.BackgroundStartColor = hex;
+                    BackgroundStartSwatch.Background = new SolidColorBrush(colour);
+                    break;
+
+                case ColourTarget.BackgroundEnd:
+                    _draft.BackgroundEndColor = hex;
+                    BackgroundEndSwatch.Background = new SolidColorBrush(colour);
+                    break;
+
                 default:
                     _draft.AccentColor = hex;
                     AccentSwatch.Background = new SolidColorBrush(colour);
@@ -320,7 +344,11 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     break;
             }
 
-            // Cheap while dragging: repaint the brushes, do not restyle windows.
+            BackgroundGradientText.Text = _draft.BackgroundStartColor is null && _draft.BackgroundEndColor is null
+                ? "None"
+                : $"{_draft.BackgroundStartColor ?? _draft.BackgroundEndColor} to {_draft.BackgroundEndColor ?? _draft.BackgroundStartColor}";
+
+            // Cheap while dragging: repaint shared brushes; do not restyle windows.
             ThemeManager.PreviewBrushes(_draft);
             QueueSave();
         }
@@ -345,6 +373,15 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private void PanelClear_Click(object sender, RoutedEventArgs e)
         {
             _draft.PanelColor = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
+        }
+
+        private void BackgroundGradientClear_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.BackgroundStartColor = null;
+            _draft.BackgroundEndColor = null;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();

@@ -19,6 +19,10 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Background of settings panels and dialogs.</summary>
         public string? PanelColor { get; set; }
 
+        /// <summary>Optional two-stop backdrop gradient, used when no image is selected.</summary>
+        public string? BackgroundStartColor { get; set; }
+        public string? BackgroundEndColor { get; set; }
+
         public string? BackgroundImage { get; set; }
         public double BackgroundOpacity { get; set; } = 0.35;
         public string? IconPath { get; set; }
