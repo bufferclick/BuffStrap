@@ -12,7 +12,19 @@ namespace Bloxstrap.UI.ViewModels.Installer
             get
             {
                 string version = string.Format(Strings.Menu_About_Version, App.Version);
-                if (App.IsPreReleaseBuild) return version + " (pre-release)";
+
+                if (App.IsPreReleaseBuild)
+                {
+                    // The exact test build matters to a tester: alpha.3 and alpha.4
+                    // look identical otherwise.
+                    string tag = App.BuildMetadata.CommitRef;
+                    int slash = tag.LastIndexOf('/');
+                    string name = slash >= 0 ? tag[(slash + 1)..] : tag;
+
+                    return String.IsNullOrWhiteSpace(name)
+                        ? version + " (pre-release)"
+                        : $"{version} · {name}";
+                }
                 if (!App.IsActionBuild || App.IsProductionBuild) return version;
                 string commit = App.BuildMetadata.CommitHash;
                 string revision = String.IsNullOrEmpty(commit) ? "" : " " + commit[..Math.Min(commit.Length, 7)];
