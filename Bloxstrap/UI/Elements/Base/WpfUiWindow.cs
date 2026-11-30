@@ -283,7 +283,7 @@ namespace Bloxstrap.UI.Elements.Base
 
             while (clickedElement != null)
             {
-                if (clickedElement is System.Windows.Controls.Button || clickedElement is Button)
+                if (clickedElement is System.Windows.Controls.Button || clickedElement is Wpf.Ui.Controls.Button)
                 {
                     base.OnPreviewMouseLeftButtonDown(e);
                     return;
