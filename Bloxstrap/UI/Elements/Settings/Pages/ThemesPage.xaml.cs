@@ -259,7 +259,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private void BackgroundFocus_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_loading) return;
+            // XAML initializes the sliders before both named controls exist.
+            if (_loading || FocusXSlider is null || FocusYSlider is null) return;
 
             _draft.BackgroundFocusX = FocusXSlider.Value;
             _draft.BackgroundFocusY = FocusYSlider.Value;
