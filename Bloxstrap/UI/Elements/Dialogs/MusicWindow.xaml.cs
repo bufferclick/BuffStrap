@@ -10,6 +10,8 @@ namespace Bloxstrap.UI.Elements.Dialogs
     public partial class MusicWindow : WpfUiWindow
     {
         private bool _loading;
+        private bool _draggingSeek;
+        private int _unmutedVolume = -1;
 
         public MusicWindow()
         {
@@ -17,10 +19,17 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             Loaded += (_, _) => Refresh();
             MusicPlayer.Changed += OnMusicChanged;
-            Closed += (_, _) => MusicPlayer.Changed -= OnMusicChanged;
+            MusicPlayer.Progress += OnMusicProgress;
+            Closed += (_, _) =>
+            {
+                MusicPlayer.Changed -= OnMusicChanged;
+                MusicPlayer.Progress -= OnMusicProgress;
+            };
         }
 
         private void OnMusicChanged(object? sender, EventArgs e) => Dispatcher.Invoke(Refresh);
+
+        private void OnMusicProgress(object? sender, EventArgs e) => Dispatcher.Invoke(UpdateProgress);
 
         private void Refresh()
         {
@@ -41,25 +50,34 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             PlayPauseButton.Content = MusicPlayer.IsPlaying ? "Pause" : "Play";
 
-            // The decoder is a Windows feature, so the fix belongs here rather than
-            // in a log file the player never sees.
-            bool needsMedia = MusicPlayer.NeedsMediaPlayer;
-            MediaWarning.Visibility = needsMedia ? Visibility.Visible : Visibility.Collapsed;
-            MediaWarningText.Text = needsMedia
-                ? WindowsMedia.ExplainMissing()
-                : string.Empty;
-
             string? error = MusicPlayer.LastError;
             string? current = MusicPlayer.CurrentName;
 
-            NowPlayingText.Text = error is not null
-                ? "Problem: " + error
-                : MusicPlayer.Playlist().Count == 0
-                    ? "No tracks yet. Add MP3, WAV, M4A or FLAC files."
+            NowPlayingText.Text = error
+                ?? (MusicPlayer.Playlist().Count == 0
+                    ? "No tracks yet. Add MP3, WAV or AIFF files."
                     : current is null
                         ? "Ready to play."
-                        : (MusicPlayer.IsPlaying ? "Playing: " : MusicPlayer.IsPaused ? "Paused: " : "Next: ") + current;
+                        : (MusicPlayer.IsPlaying ? "Playing: " : MusicPlayer.IsPaused ? "Paused: " : "Next: ") + current);
+
+            UpdateProgress();
         }
+
+        private void UpdateProgress()
+        {
+            if (_draggingSeek)
+                return;
+
+            _loading = true;
+            SeekSlider.Value = MusicPlayer.ProgressFraction;
+            _loading = false;
+
+            PositionText.Text = Clock(MusicPlayer.Position);
+            DurationText.Text = Clock(MusicPlayer.Duration);
+        }
+
+        private static string Clock(TimeSpan time) =>
+            time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
 
         private void Enable_Click(object sender, RoutedEventArgs e)
         {
@@ -69,7 +87,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
             if (App.Settings.Prop.MusicEnabled)
                 MusicPlayer.Play(TimeSpan.FromSeconds(1));
             else
-                MusicPlayer.FadeOutAndStop(TimeSpan.FromMilliseconds(700));
+                MusicPlayer.FadeOutAndStop(TimeSpan.FromMilliseconds(600));
 
             Refresh();
         }
@@ -86,6 +104,36 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             MusicPlayer.Volume = (int)Math.Round(VolumeSlider.Value);
             App.Settings.Save();
+        }
+
+        private void Mute_Click(object sender, RoutedEventArgs e)
+        {
+            if (MusicPlayer.Volume > 0)
+            {
+                _unmutedVolume = MusicPlayer.Volume;
+                MusicPlayer.Volume = 0;
+            }
+            else
+            {
+                MusicPlayer.Volume = _unmutedVolume > 0 ? _unmutedVolume : 35;
+            }
+
+            App.Settings.Save();
+            Refresh();
+        }
+
+        private void Seek_DragStarted(object sender, RoutedEventArgs e) => _draggingSeek = true;
+
+        private void Seek_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading) return;
+
+            // Slider.ValueChanged fires while dragging as well, so seeking follows
+            // the thumb instead of waiting for the release.
+            MusicPlayer.Seek(e.NewValue);
+            _draggingSeek = false;
+
+            PositionText.Text = Clock(MusicPlayer.Position);
         }
 
         private void PlayPause_Click(object sender, RoutedEventArgs e)
@@ -118,7 +166,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
             {
                 Title = "Add music",
                 Multiselect = true,
-                Filter = "Audio files (*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac)|*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac|All files (*.*)|*.*"
+                Filter = "Audio files (*.mp3;*.wav;*.aiff;*.aif;*.m4a;*.wma)|*.mp3;*.wav;*.aiff;*.aif;*.m4a;*.wma|All files (*.*)|*.*"
             };
 
             if (dialog.ShowDialog() != true) return;
@@ -127,7 +175,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
             Refresh();
 
             NowPlayingText.Text = added == 0
-                ? "Those files were not usable audio."
+                ? "Those files are not audio BuffStrap can play."
                 : $"Added {added} track(s).";
         }
 
@@ -178,17 +226,6 @@ namespace Bloxstrap.UI.Elements.Dialogs
             catch (Exception ex)
             {
                 App.Logger.WriteLine("MusicWindow::Folder", ex.Message);
-            }
-        }
-
-        private void InstallMedia_Click(object sender, RoutedEventArgs e)
-        {
-            InstallMediaButton.IsEnabled = false;
-
-            if (!WindowsMedia.StartInstall(status => Dispatcher.Invoke(() => NowPlayingText.Text = status)))
-            {
-                InstallMediaButton.IsEnabled = true;
-                NowPlayingText.Text = "The Windows install was cancelled or refused.";
             }
         }
 

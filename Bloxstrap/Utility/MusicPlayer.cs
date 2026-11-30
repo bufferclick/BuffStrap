@@ -1,4 +1,4 @@
-using System.Windows.Media;
+using NAudio.Wave;
 using System.Windows.Threading;
 
 namespace Bloxstrap.Utility
@@ -19,39 +19,39 @@ namespace Bloxstrap.Utility
     }
 
     /// <summary>
-    /// The launcher's music. It is one player for the whole process: the app
-    /// starting starts it, opening settings or accounts never interrupts it, and
-    /// it fades out only when Roblox is about to open or the app closes.
+    /// The launcher's music, played with NAudio over the normal Windows wave
+    /// output. Nothing here goes through Windows Media Player: MP3, WAV and AIFF
+    /// are decoded by BuffStrap itself, so a PC without that feature still plays
+    /// music, and there is no "version 10 or later is required" to install.
     ///
-    /// Playback is driven by the media events rather than by hope: a track is
-    /// opened, played once the media reports it is ready, and a file that cannot
-    /// be decoded is logged, reported to the music window and skipped.
+    /// One player belongs to the whole process, so opening settings, accounts or
+    /// the music window never interrupts a track.
     /// </summary>
     public static class MusicPlayer
     {
-        private static readonly string[] SupportedExtensions = { ".mp3", ".wav", ".wma", ".m4a", ".aac", ".flac" };
+        private static readonly string[] SupportedExtensions = { ".mp3", ".wav", ".aiff", ".aif", ".wma", ".m4a" };
 
-        private static MediaPlayer? _player;
+        private static IWavePlayer? _output;
+        private static AudioFileReader? _reader;
         private static DispatcherTimer? _fade;
+        private static DispatcherTimer? _tick;
         private static int _index;
-        private static bool _wantPlay;
-        private static bool _fadingOut;
+        private static bool _advanceOnStop;
+        private static bool _advancing;
 
         public static MusicState State { get; private set; } = MusicState.Stopped;
 
         public static string? LastError { get; private set; }
 
         public static bool IsPlaying => State == MusicState.Playing;
-
-        /// <summary>True when this PC cannot decode audio until a Windows feature is added.</summary>
-        public static bool NeedsMediaPlayer => !WindowsMedia.IsAvailable();
-
-        /// <summary>Installs the missing Windows media feature. Returns false if cancelled.</summary>
-        public static bool InstallMediaPlayer() => WindowsMedia.StartInstall();
         public static bool IsPaused => State == MusicState.Paused;
         public static bool IsStarted => State != MusicState.Stopped;
 
+        /// <summary>Raised when the track, the state or the volume changes.</summary>
         public static event EventHandler? Changed;
+
+        /// <summary>Raised a few times a second while a track plays, for the seek bar.</summary>
+        public static event EventHandler? Progress;
 
         public static string Root => Path.Combine(Paths.Base, "Music");
 
@@ -60,7 +60,6 @@ namespace Bloxstrap.Utility
 
         // ------------------------------------------------------------- playlist
 
-        /// <summary>Files in the music folder, in the order the settings remember.</summary>
         public static IReadOnlyList<MusicTrack> Playlist()
         {
             if (!Directory.Exists(Root))
@@ -113,7 +112,6 @@ namespace Bloxstrap.Utility
 
         public static string? CurrentName => Current?.Title;
 
-        /// <summary>Volume from settings, as a 0-100 number the sliders use.</summary>
         public static int Volume
         {
             get => Math.Clamp(App.Settings.Prop.MusicVolume, 0, 100);
@@ -121,23 +119,47 @@ namespace Bloxstrap.Utility
             {
                 App.Settings.Prop.MusicVolume = Math.Clamp(value, 0, 100);
 
-                if (_player is not null && !_fadingOut)
-                    _player.Volume = Volume / 100.0;
+                if (_reader is not null && _fade is null)
+                    _reader.Volume = Volume / 100f;
+            }
+        }
+
+        public static TimeSpan Position => _reader?.CurrentTime ?? TimeSpan.Zero;
+
+        public static TimeSpan Duration => _reader?.TotalTime ?? TimeSpan.Zero;
+
+        public static double ProgressFraction
+        {
+            get
+            {
+                if (_reader is null || _reader.TotalTime.TotalMilliseconds <= 0)
+                    return 0;
+
+                return Math.Clamp(_reader.CurrentTime.TotalMilliseconds / _reader.TotalTime.TotalMilliseconds, 0, 1);
+            }
+        }
+
+        public static void Seek(double fraction)
+        {
+            if (_reader is null || !_reader.CanSeek)
+                return;
+
+            try
+            {
+                _reader.CurrentTime = TimeSpan.FromMilliseconds(_reader.TotalTime.TotalMilliseconds * Math.Clamp(fraction, 0, 1));
+                RaiseProgress();
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("MusicPlayer::Seek", ex.Message);
             }
         }
 
         // ------------------------------------------------------------ playback
 
-        /// <summary>Starts the playlist if music is switched on and there is anything to play.</summary>
         public static void EnsureStart()
         {
-            if (!App.Settings.Prop.MusicEnabled)
-                return;
-
-            if (State != MusicState.Stopped)
-                return;
-
-            if (Playlist().Count == 0)
+            if (!App.Settings.Prop.MusicEnabled || State != MusicState.Stopped || Playlist().Count == 0)
                 return;
 
             Play(TimeSpan.FromSeconds(2));
@@ -157,17 +179,17 @@ namespace Bloxstrap.Utility
             if (_index < 0 || _index >= playlist.Count)
                 _index = 0;
 
-            if (State == MusicState.Paused && _player?.Source is not null)
+            if (State == MusicState.Paused && _output is not null && _reader is not null)
             {
-                _wantPlay = true;
-                _player.Play();
+                _output.Play();
                 State = MusicState.Playing;
-                FadeTo(Volume / 100.0, fadeIn == default ? TimeSpan.FromMilliseconds(300) : fadeIn);
+                StartTicker();
+                FadeTo(Volume / 100f, fadeIn == default ? TimeSpan.FromMilliseconds(250) : fadeIn);
                 RaiseChanged();
                 return;
             }
 
-            Open(playlist[_index].Path, fadeIn);
+            Open(playlist[_index].Path, fadeIn == default ? TimeSpan.FromMilliseconds(400) : fadeIn);
         }
 
         public static void Pause()
@@ -175,9 +197,9 @@ namespace Bloxstrap.Utility
             if (State != MusicState.Playing)
                 return;
 
-            _wantPlay = false;
-            _player?.Pause();
+            _output?.Pause();
             State = MusicState.Paused;
+            _tick?.Stop();
             RaiseChanged();
         }
 
@@ -186,7 +208,7 @@ namespace Bloxstrap.Utility
             if (State == MusicState.Playing)
                 Pause();
             else
-                Play(TimeSpan.FromMilliseconds(400));
+                Play(TimeSpan.FromMilliseconds(300));
         }
 
         public static void Next()
@@ -198,7 +220,7 @@ namespace Bloxstrap.Utility
                 ? Random.Shared.Next(playlist.Count)
                 : (_index + 1) % playlist.Count;
 
-            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(300));
+            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(250));
             RaiseChanged();
         }
 
@@ -207,147 +229,139 @@ namespace Bloxstrap.Utility
             var playlist = Playlist();
             if (playlist.Count == 0) return;
 
-            _index = (_index - 1 + playlist.Count) % playlist.Count;
-
-            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(300));
-            RaiseChanged();
-        }
-
-        private static MediaPlayer Player
-        {
-            get
+            // Pressing back near the start of a track goes to the previous one.
+            if (_reader is not null && _reader.CurrentTime > TimeSpan.FromSeconds(4))
             {
-                if (_player is not null)
-                    return _player;
-
-                var player = new MediaPlayer();
-                player.MediaOpened += OnMediaOpened;
-                player.MediaEnded += OnMediaEnded;
-                player.MediaFailed += OnMediaFailed;
-                player.Volume = Volume / 100.0;
-
-                _player = player;
-                return player;
+                Seek(0);
+                return;
             }
+
+            _index = (_index - 1 + playlist.Count) % playlist.Count;
+            Open(playlist[_index].Path, TimeSpan.FromMilliseconds(250));
+            RaiseChanged();
         }
 
         private static void Open(string path, TimeSpan fadeIn)
         {
+            Close();
+
             try
             {
-                _wantPlay = true;
-                _fadingOut = false;
+                _reader = new AudioFileReader(path) { Volume = fadeIn > TimeSpan.Zero ? 0f : Volume / 100f };
+                _output = new WaveOutEvent { DesiredLatency = 220 };
+                _output.Init(_reader);
+                _output.PlaybackStopped += OnPlaybackStopped;
+                _output.Play();
+
+                _advanceOnStop = true;
+                State = MusicState.Playing;
                 LastError = null;
 
-                var player = Player;
+                StartTicker();
+                FadeTo(Volume / 100f, fadeIn);
 
-                // Every track starts from silence and fades in, so switching never pops.
-                player.Volume = fadeIn > TimeSpan.Zero ? 0 : Volume / 100.0;
-                player.Open(new Uri(path, UriKind.Absolute));
-
-                State = MusicState.Playing;
                 App.Logger.WriteLine("MusicPlayer::Open", Path.GetFileName(path));
-
-                FadeTo(Volume / 100.0, fadeIn);
                 RaiseChanged();
             }
             catch (Exception ex)
             {
-                LastError = ex.Message;
+                LastError = Explain(ex);
                 App.Logger.WriteLine("MusicPlayer::Open", ex.ToString());
+                Close();
+                State = MusicState.Stopped;
                 RaiseChanged();
             }
         }
 
-        private static void OnMediaOpened(object? sender, EventArgs e)
+        /// <summary>Turns a decoder or device failure into something worth reading.</summary>
+        private static string Explain(Exception ex)
         {
-            if (_player is null)
+            string extension = Current is null ? "" : Path.GetExtension(Current.Path).ToUpperInvariant();
+
+            if (ex is MmException or InvalidOperationException && ex.Message.Contains("device", StringComparison.OrdinalIgnoreCase))
+                return "No sound output was found. Check that a speaker or headset is connected.";
+
+            if (extension is ".M4A" or ".WMA")
+                return $"This PC cannot decode {extension.TrimStart('.')} files. Convert the track to MP3 and it will play.";
+
+            return "That track could not be played: " + ex.Message;
+        }
+
+        private static void OnPlaybackStopped(object? sender, StoppedEventArgs e)
+        {
+            if (!_advanceOnStop || _advancing)
                 return;
 
-            if (!_player.HasAudio)
-                LastError = "That file has no audio BuffStrap can play.";
-
-            if (!_fadingOut)
-                _player.Volume = Volume / 100.0;
-
-            if (_wantPlay)
-                _player.Play();
-
-            RaiseChanged();
-        }
-
-        private static void OnMediaEnded(object? sender, EventArgs e) => Next();
-
-        private static void OnMediaFailed(object? sender, ExceptionEventArgs e)
-        {
-            LastError = e.ErrorException?.Message ?? "That track could not be played.";
-            App.Logger.WriteLine("MusicPlayer::MediaFailed", e.ErrorException?.ToString() ?? LastError);
-
-            // The one failure worth naming: the decoder itself is missing.
-            if (LastError.Contains("Media Player", StringComparison.OrdinalIgnoreCase))
+            if (e.Exception is not null)
             {
-                WindowsMedia.MarkMissing();
-                LastError = WindowsMedia.ExplainMissing();
+                LastError = Explain(e.Exception);
+                App.Logger.WriteLine("MusicPlayer::PlaybackStopped", e.Exception.ToString());
+                RaiseChanged();
+                return;
             }
 
-            // One broken file should not silence the playlist.
-            if (_wantPlay && Playlist().Count > 1)
-                Next();
+            // The track finished: the playlist carries on by itself.
+            if (Playlist().Count > 1)
+            {
+                _advancing = true;
+
+                try { Next(); }
+                finally { _advancing = false; }
+            }
             else
-                RaiseChanged();
+            {
+                Stop();
+            }
         }
 
-        /// <summary>Fades out, then stops. Used when Roblox is about to open.</summary>
         public static void FadeOutAndStop(TimeSpan duration)
         {
             if (State == MusicState.Stopped)
                 return;
 
-            _fadingOut = true;
-
-            FadeTo(0, duration, () =>
-            {
-                _wantPlay = false;
-                _fadingOut = false;
-
-                try
-                {
-                    _player?.Stop();
-                    _player?.Close();
-                }
-                catch (Exception) { }
-
-                State = MusicState.Stopped;
-                _index = 0;
-                RaiseChanged();
-            });
+            FadeTo(0, duration, () => Stop());
         }
 
-        /// <summary>Stops immediately.</summary>
         public static void Stop()
         {
+            _advanceOnStop = false;
             _fade?.Stop();
             _fade = null;
-            _fadingOut = false;
-            _wantPlay = false;
-            try
-            {
-                _player?.Stop();
-                _player?.Close();
-            }
-            catch (Exception) { }
+            _tick?.Stop();
+
+            Close();
 
             State = MusicState.Stopped;
             _index = 0;
             RaiseChanged();
         }
 
-        private static void FadeTo(double target, TimeSpan duration, Action? done = null)
+        private static void Close()
+        {
+            try
+            {
+                if (_output is not null)
+                {
+                    _output.PlaybackStopped -= OnPlaybackStopped;
+                    _output.Stop();
+                    _output.Dispose();
+                }
+            }
+            catch (Exception) { }
+
+            try { _reader?.Dispose(); }
+            catch (Exception) { }
+
+            _output = null;
+            _reader = null;
+        }
+
+        private static void FadeTo(float target, TimeSpan duration, Action? done = null)
         {
             _fade?.Stop();
             _fade = null;
 
-            if (_player is null)
+            if (_reader is null)
             {
                 done?.Invoke();
                 return;
@@ -355,18 +369,19 @@ namespace Bloxstrap.Utility
 
             if (duration <= TimeSpan.Zero)
             {
-                _player.Volume = target;
+                _reader.Volume = target;
                 done?.Invoke();
                 return;
             }
 
-            double from = _player.Volume;
+            float from = _reader.Volume;
             var started = DateTime.UtcNow;
 
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+
             timer.Tick += (_, _) =>
             {
-                if (_player is null)
+                if (_reader is null)
                 {
                     timer.Stop();
                     return;
@@ -375,7 +390,7 @@ namespace Bloxstrap.Utility
                 double progress = Math.Clamp(
                     (DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
 
-                _player.Volume = from + (target - from) * progress;
+                _reader.Volume = Math.Clamp(from + (float)((target - from) * progress), 0, 1);
 
                 if (progress < 1)
                     return;
@@ -392,15 +407,32 @@ namespace Bloxstrap.Utility
             timer.Start();
         }
 
+        /// <summary>Keeps the seek bar moving while a track plays.</summary>
+        private static void StartTicker()
+        {
+            _tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+
+            if (!_tick.IsEnabled)
+            {
+                _tick.Tick += (_, _) => RaiseProgress();
+                _tick.Start();
+            }
+        }
+
         private static void RaiseChanged()
         {
             try { Changed?.Invoke(null, EventArgs.Empty); }
             catch (Exception) { }
         }
 
-        // ------------------------------------------------------------ library
+        private static void RaiseProgress()
+        {
+            try { Progress?.Invoke(null, EventArgs.Empty); }
+            catch (Exception) { }
+        }
 
-        /// <summary>Copies files into the music folder and returns how many were added.</summary>
+        // ------------------------------------------------------------- library
+
         public static int Import(IEnumerable<string> files)
         {
             Directory.CreateDirectory(Root);
@@ -443,13 +475,20 @@ namespace Bloxstrap.Utility
 
         private static bool SameFile(string first, string second)
         {
-            var a = new FileInfo(first);
-            var b = new FileInfo(second);
+            try
+            {
+                var a = new FileInfo(first);
+                var b = new FileInfo(second);
 
-            if (a.Length != b.Length)
+                if (a.Length != b.Length)
+                    return false;
+
+                return File.ReadAllBytes(first).SequenceEqual(File.ReadAllBytes(second));
+            }
+            catch (Exception)
+            {
                 return false;
-
-            return File.ReadAllBytes(first).SequenceEqual(File.ReadAllBytes(second));
+            }
         }
 
         public static void Remove(string path)
@@ -480,7 +519,6 @@ namespace Bloxstrap.Utility
             RaiseChanged();
         }
 
-        /// <summary>Moves a track up or down the playlist and remembers the order.</summary>
         public static void Move(string path, int delta)
         {
             var order = Playlist().Select(x => Path.GetFileName(x.Path)).ToList();

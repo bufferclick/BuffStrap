@@ -171,21 +171,28 @@ namespace Bloxstrap.Utility
             }
         }
 
+        /// <summary>
+        /// The accent drives the selection colour; the gradient is what fills every
+        /// button. Both go into the brush keys WPF-UI's own styles read, so a theme
+        /// changes the launcher instead of only the editor's preview.
+        /// </summary>
         private static void PaintAccentBrushes(LauncherTheme? theme)
         {
             var resources = Application.Current?.Resources;
             if (resources is null) return;
 
-            // A theme is re-read every time, because the editor changes it live.
             Color start = ParseColour(theme?.ButtonStartColor) ?? AccentColor;
             Color end = ParseColour(theme?.ButtonEndColor) ?? AccentColor;
 
-            Brush fill = start == end
-                ? Solid(start)
-                : Gradient(start, end);
+            Brush fill = ParseColour(theme?.ButtonStartColor) is not null
+                ? Gradient(start, end)
+                : Solid(AccentColor);
 
             foreach (string key in new[]
             {
+                "ButtonBackground",
+                "ButtonBackgroundPointerOver",
+                "ButtonBackgroundPressed",
                 "AccentButtonBackground",
                 "AccentButtonBackgroundPointerOver",
                 "AccentButtonBackgroundPressed"
@@ -194,8 +201,20 @@ namespace Bloxstrap.Utility
                 resources[key] = fill;
             }
 
-            resources["AccentButtonBackgroundDisabled"] = Solid(Blend(start, end, 0.5), 0.45);
+            Brush disabled = Solid(Blend(start, end, 0.5), 0.45);
+            resources["ButtonBackgroundDisabled"] = disabled;
+            resources["AccentButtonBackgroundDisabled"] = disabled;
             resources["AccentButtonBorderBrush"] = Solid(start, 0.9);
+
+            // Button text has to stay readable on whatever colour is picked.
+            resources["TextOnAccentFillColorPrimaryBrush"] = Solid(Contrast(start, end));
+        }
+
+        /// <summary>Black or white, whichever reads better on the button fill.</summary>
+        private static Color Contrast(Color start, Color end)
+        {
+            double luminance = (0.2126 * (start.R + end.R) + 0.7152 * (start.G + end.G) + 0.0722 * (start.B + end.B)) / 510.0;
+            return luminance > 0.6 ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White;
         }
 
         private static void PaintPanelBrush(LauncherTheme? theme)
@@ -206,11 +225,20 @@ namespace Bloxstrap.Utility
             if (ParseColour(theme?.PanelColor) is not Color panel)
             {
                 resources.Remove("ApplicationBackgroundBrush");
+                resources.Remove("SolidBackgroundFillColorBaseBrush");
+                resources.Remove("SolidBackgroundFillColorSecondaryBrush");
                 return;
             }
 
             resources["ApplicationBackgroundBrush"] = Solid(panel);
+            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel);
+            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06));
         }
+
+        private static Color Lighten(Color colour, double amount) => Color.FromRgb(
+            (byte)Math.Min(255, colour.R + 255 * amount),
+            (byte)Math.Min(255, colour.G + 255 * amount),
+            (byte)Math.Min(255, colour.B + 255 * amount));
 
         private static SolidColorBrush Solid(Color colour, double opacity = 1)
         {
@@ -385,6 +413,10 @@ namespace Bloxstrap.Utility
                 return;
             }
 
+            // Any request cancels one that is still decoding, including clearing the
+            // background: a picture from the previous theme must never reappear.
+            int token = ++_backgroundToken;
+
             _gifTimer?.Stop();
             _gifTimer = null;
             _backgroundBrush = null;
@@ -392,8 +424,6 @@ namespace Bloxstrap.Utility
 
             if (requested is not string path || !File.Exists(path))
                 return;
-
-            int token = ++_backgroundToken;
             double opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
 
             var worker = new Thread(() => DecodeBackground(path, opacity, token))
@@ -443,7 +473,7 @@ namespace Bloxstrap.Utility
                     if (i % stride != 0 && i != frames.Count - 1)
                         continue;
 
-                    var frame = Shrink(frames[i]);
+                    var frame = frames[i];
 
                     if (!frame.IsFrozen && frame.CanFreeze)
                         frame.Freeze();
@@ -588,20 +618,6 @@ namespace Bloxstrap.Utility
             long budget = 384L * 1024 * 1024;
 
             return (int)Math.Clamp(budget / perFrame, 30, 600);
-        }
-
-        /// <summary>Keeps a huge GIF from being decoded at full size for every frame.</summary>
-        private static BitmapSource Shrink(BitmapSource frame)
-        {
-            const int limit = 1920;
-
-            if (frame.PixelWidth <= limit && frame.PixelHeight <= limit)
-                return frame;
-
-            double scale = Math.Min((double)limit / frame.PixelWidth, (double)limit / frame.PixelHeight);
-            var scaled = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
-            scaled.Freeze();
-            return scaled;
         }
 
         /// <summary>Releases the animated background, so no frames tick while the app exits.</summary>
