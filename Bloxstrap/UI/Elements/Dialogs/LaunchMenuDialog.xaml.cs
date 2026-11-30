@@ -119,8 +119,8 @@ namespace Bloxstrap.UI.Elements.Dialogs
         {
             if (_musicWindow is not null)
             {
-                if (_musicWindow.WindowState == WindowState.Minimized)
-                    _musicWindow.WindowState = WindowState.Normal;
+                if (_musicWindow.WindowState == System.Windows.WindowState.Minimized)
+                    _musicWindow.WindowState = System.Windows.WindowState.Normal;
 
                 _musicWindow.Activate();
                 return;
