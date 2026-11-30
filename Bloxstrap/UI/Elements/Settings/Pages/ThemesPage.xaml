@@ -57,6 +57,7 @@
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
                 <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Selection highlight, focus rings and the accent BuffStrap uses when no gradient is set." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the accent colour"
                             Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
@@ -67,6 +68,7 @@
                 </StackPanel>
 
                 <TextBlock Text="BUTTON GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Fills every button in the launcher, mixed from these two colours. Clear both for a flat accent fill." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Gradient start"
                             Click="GradientStart_Click" AutomationProperties.Name="Gradient start colour">
@@ -85,6 +87,7 @@
                 </StackPanel>
 
                 <TextBlock Text="PANEL COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Background of settings pages, dialogs and the launch menu." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
                     <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Panel colour"
                             Click="Panel_Click" AutomationProperties.Name="Panel colour">

@@ -41,7 +41,7 @@
 
             <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
                 <CheckBox x:Name="ShuffleBox" Content="Shuffle" Margin="0,0,12,0" Click="Shuffle_Click" />
-                <ui:Button Icon="Speaker224" Click="Mute_Click" ToolTip="Mute or unmute" Padding="6" />
+                <ui:Button Content="Mute" Click="Mute_Click" ToolTip="Mute or unmute" />
             </StackPanel>
         </Grid>
 

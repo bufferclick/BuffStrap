@@ -24,6 +24,32 @@ namespace Bloxstrap.UI.Elements.Settings
     {
         private Models.Persistable.WindowState _state => App.State.Prop.SettingsWindow;
 
+        private static readonly TimeSpan PageAnimation = TimeSpan.FromMilliseconds(220);
+
+        /// <summary>Fades and drifts the newly shown page into place.</summary>
+        private void AnimateFrame()
+        {
+            if (RootFrame.Content is not UIElement page)
+                return;
+
+            var drift = new System.Windows.Media.TranslateTransform(24, 0);
+            page.RenderTransform = drift;
+            page.Opacity = 0;
+
+            var ease = new System.Windows.Media.Animation.CubicEase
+            {
+                EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+            };
+
+            page.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, PageAnimation)
+            {
+                EasingFunction = ease
+            });
+
+            drift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(24, 0, PageAnimation) { EasingFunction = ease });
+        }
+
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
 
@@ -66,6 +92,10 @@ namespace Bloxstrap.UI.Elements.Settings
                 SafeNavigate(lastPage);
 
             RootNavigation.Navigated += OnNavigation!;
+
+            // Pages slide in slightly instead of snapping, which makes moving
+            // between tabs feel like one window rather than a page reload.
+            RootFrame.Navigated += (_, _) => AnimateFrame();
 
             void OnNavigation(object? sender, RoutedNavigationEventArgs e)
             {

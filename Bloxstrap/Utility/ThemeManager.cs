@@ -360,6 +360,21 @@ namespace Bloxstrap.Utility
                 if (family is not null)
                     style.Setters.Add(new Setter(Window.FontFamilyProperty, family));
 
+                // WPF-UI's text styles read these keys, so a theme font reaches
+                // labels, buttons and dialogs rather than only the window itself.
+                if (family is not null)
+                {
+                    resources["ContentControlThemeFontFamily"] = family;
+                    resources["ControlContentThemeFontFamily"] = family;
+                    Application.Current.Windows.Cast<Window>().ToList()
+                        .ForEach(w => w.FontFamily = family);
+                }
+                else
+                {
+                    resources.Remove("ContentControlThemeFontFamily");
+                    resources.Remove("ControlContentThemeFontFamily");
+                }
+
                 if (icon is not null)
                     style.Setters.Add(new Setter(Window.IconProperty, icon));
 
@@ -466,11 +481,18 @@ namespace Bloxstrap.Utility
                 var timings = new List<int>();
                 int pending = 0;
 
+                // A layered, transparent window has to recompose itself on every
+                // frame, so short GIF frames are merged into ~12 per second. The
+                // picture still plays at the speed the file asks for.
+                const int MinFrame = 80;
+
                 for (int i = 0; i < frames.Count; i++)
                 {
                     pending += durations[i];
 
-                    if (i % stride != 0 && i != frames.Count - 1)
+                    bool last = i == frames.Count - 1;
+
+                    if (!last && !(i % stride == 0 && pending >= MinFrame))
                         continue;
 
                     var frame = frames[i];

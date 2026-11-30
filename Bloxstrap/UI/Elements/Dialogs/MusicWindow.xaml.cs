@@ -126,7 +126,8 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
         private void Seek_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_loading) return;
+            // The slider reports its initial value while the XAML is still loading.
+            if (_loading || PositionText is null) return;
 
             // Slider.ValueChanged fires while dragging as well, so seeking follows
             // the thumb instead of waiting for the release.

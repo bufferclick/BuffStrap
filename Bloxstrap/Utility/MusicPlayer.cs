@@ -278,7 +278,7 @@ namespace Bloxstrap.Utility
         {
             string extension = Current is null ? "" : Path.GetExtension(Current.Path).ToUpperInvariant();
 
-            if (ex is MmException or InvalidOperationException && ex.Message.Contains("device", StringComparison.OrdinalIgnoreCase))
+            if (ex.Message.Contains("device", StringComparison.OrdinalIgnoreCase))
                 return "No sound output was found. Check that a speaker or headset is connected.";
 
             if (extension is ".M4A" or ".WMA")
