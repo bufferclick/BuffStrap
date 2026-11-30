@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 
 using Windows.Win32.Foundation;
 using Windows.Win32;
@@ -23,11 +25,23 @@ namespace Bloxstrap.UI.Elements.Base
         private readonly int _dragDelay = 10;
         #endregion
 
+        private Grid? _themeBackgroundRoot;
+        private Image? _themeBackgroundImage;
+        private string? _themeBackgroundPath;
+
+        /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
+        public bool EnableNativeResizeHitTesting { get; set; }
+
         private readonly IThemeService _themeService = new ThemeService();
 
         public WpfUiWindow()
         {
             ApplyTheme();
+            Loaded += (_, _) => ApplyThemeBackground(
+                Bloxstrap.Utility.ThemeManager.BackgroundImagePath,
+                Bloxstrap.Utility.ThemeManager.BackgroundImageSource,
+                Bloxstrap.Utility.ThemeManager.BackgroundOpacity,
+                Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush);
         }
 
         public void ApplyTheme(bool useAcrylic = true)
@@ -85,6 +99,97 @@ namespace Bloxstrap.UI.Elements.Base
 #endif
         }
 
+        /// <summary>
+        /// Keeps custom artwork in a dedicated, non-interactive visual behind the
+        /// window's controls. Animated GIFs are rendered by XamlAnimatedGif rather
+        /// than swapped through a layered-window ImageBrush.
+        /// </summary>
+        public void ApplyThemeBackground(string? imagePath, BitmapSource? imageSource, double opacity, Brush? backdrop)
+        {
+            Resources["MainWindowBackgroundBrush"] = backdrop ?? Brushes.Transparent;
+
+            if (Content is not Grid root)
+                return;
+
+            if (!ReferenceEquals(root, _themeBackgroundRoot))
+            {
+                if (_themeBackgroundRoot is not null && _themeBackgroundImage is not null)
+                    _themeBackgroundRoot.Children.Remove(_themeBackgroundImage);
+
+                _themeBackgroundRoot = root;
+                _themeBackgroundImage = null;
+                _themeBackgroundPath = null;
+            }
+
+            if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+            {
+                if (_themeBackgroundImage is not null)
+                    root.Children.Remove(_themeBackgroundImage);
+
+                _themeBackgroundImage = null;
+                _themeBackgroundPath = null;
+                root.Background = backdrop ?? Brushes.Transparent;
+                InvalidateVisual();
+                return;
+            }
+
+            // The Window's own opaque theme background remains underneath this
+            // image. The image itself never becomes the root hit-test surface.
+            root.Background = Brushes.Transparent;
+
+            if (_themeBackgroundImage is null || !String.Equals(_themeBackgroundPath, imagePath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_themeBackgroundImage is not null)
+                    root.Children.Remove(_themeBackgroundImage);
+
+                var image = new Image
+                {
+                    Stretch = Stretch.UniformToFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = false,
+                    SnapsToDevicePixels = true
+                };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                Grid.SetRow(image, 0);
+                Grid.SetColumn(image, 0);
+                Grid.SetRowSpan(image, Math.Max(1, root.RowDefinitions.Count));
+                Grid.SetColumnSpan(image, Math.Max(1, root.ColumnDefinitions.Count));
+                Panel.SetZIndex(image, -1);
+                root.Children.Insert(0, image);
+
+                _themeBackgroundImage = image;
+                _themeBackgroundPath = imagePath;
+
+                try
+                {
+                    if (String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
+                    {
+                        XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
+                            System.Windows.Media.Animation.RepeatBehavior.Forever);
+                        XamlAnimatedGif.AnimationBehavior.SetSourceUri(image, new Uri(imagePath, UriKind.Absolute));
+                    }
+                    else if (imageSource is not null)
+                    {
+                        image.Source = imageSource;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine("WpfUiWindow::ApplyThemeBackground", ex.Message);
+                }
+            }
+            else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource))
+            {
+                // Static files are decoded once off-thread and shared as a frozen
+                // bitmap. A GIF is handled by its animation behavior above.
+                _themeBackgroundImage.Source = imageSource;
+            }
+
+            _themeBackgroundImage.Opacity = Math.Clamp(opacity, 0, 1);
+            InvalidateVisual();
+        }
+
         protected override void OnSourceInitialized(EventArgs e)
         {
             if (App.Settings.Prop.WPFSoftwareRender || App.LaunchSettings.NoGPUFlag.Active)
@@ -94,6 +199,62 @@ namespace Bloxstrap.UI.Elements.Base
             }
 
             base.OnSourceInitialized(e);
+
+            if (EnableNativeResizeHitTesting && PresentationSource.FromVisual(this) is HwndSource source)
+                source.AddHook(WindowMessageHook);
+        }
+
+        private static readonly IntPtr WmNcHitTest = new(0x0084);
+        private const int HtLeft = 10;
+        private const int HtRight = 11;
+        private const int HtTop = 12;
+        private const int HtTopLeft = 13;
+        private const int HtTopRight = 14;
+        private const int HtBottom = 15;
+        private const int HtBottomLeft = 16;
+        private const int HtBottomRight = 17;
+
+        /// <summary>Supplies the native resize hit zones missing from a transparent, borderless WPF window.</summary>
+        private IntPtr WindowMessageHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message != WmNcHitTest.ToInt32()
+                || !EnableNativeResizeHitTesting
+                || ResizeMode is System.Windows.ResizeMode.NoResize or System.Windows.ResizeMode.CanMinimize
+                || WindowState != System.Windows.WindowState.Normal)
+                return IntPtr.Zero;
+
+            long packed = lParam.ToInt64();
+            int screenX = unchecked((short)(packed & 0xffff));
+            int screenY = unchecked((short)((packed >> 16) & 0xffff));
+
+            PInvoke.GetWindowRect((HWND)hwnd, out RECT bounds);
+
+            double scaleX = 1;
+            double scaleY = 1;
+            if (PresentationSource.FromVisual(this) is HwndSource source)
+            {
+                scaleX = source.CompositionTarget.TransformToDevice.M11;
+                scaleY = source.CompositionTarget.TransformToDevice.M22;
+            }
+
+            int edgeX = Math.Max(7, (int)Math.Ceiling(8 * scaleX));
+            int edgeY = Math.Max(7, (int)Math.Ceiling(8 * scaleY));
+            bool left = screenX >= bounds.left && screenX < bounds.left + edgeX;
+            bool right = screenX < bounds.right && screenX >= bounds.right - edgeX;
+            bool top = screenY >= bounds.top && screenY < bounds.top + edgeY;
+            bool bottom = screenY < bounds.bottom && screenY >= bounds.bottom - edgeY;
+
+            int hit = top
+                ? left ? HtTopLeft : right ? HtTopRight : HtTop
+                : bottom
+                    ? left ? HtBottomLeft : right ? HtBottomRight : HtBottom
+                    : left ? HtLeft : right ? HtRight : 0;
+
+            if (hit == 0)
+                return IntPtr.Zero;
+
+            handled = true;
+            return new IntPtr(hit);
         }
 
         #region Acrylic Drag Logic

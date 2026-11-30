@@ -22,6 +22,7 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Optional two-stop backdrop gradient, used when no image is selected.</summary>
         public string? BackgroundStartColor { get; set; }
         public string? BackgroundEndColor { get; set; }
+        public double BackgroundGradientAngle { get; set; } = 45;
 
         public string? BackgroundImage { get; set; }
         public double BackgroundOpacity { get; set; } = 0.35;

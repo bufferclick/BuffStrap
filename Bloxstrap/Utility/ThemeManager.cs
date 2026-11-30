@@ -16,9 +16,9 @@ namespace Bloxstrap.Utility
     /// encrypted, with an integrity check, and it carries no code: the payload is a
     /// whitelisted JSON document plus image and font bytes.
     ///
-    /// Everything a theme changes is applied through one shared brush set, and an
-    /// animated background swaps the image inside a single brush instead of
-    /// restyling windows, which is what used to make a GIF feel like a freeze.
+    /// Colors and gradients use shared brushes; artwork is layered as a non-hit-testable
+    /// Image control below each window's content. GIFs use XamlAnimatedGif so the
+    /// platform animation/compositing path handles palettes and partial-frame disposal.
     /// </summary>
     public static class ThemeManager
     {
@@ -28,9 +28,8 @@ namespace Bloxstrap.Utility
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
 
-        private static DispatcherTimer? _gifTimer;
         private static Brush? _backgroundBrush;
-        private static int _gifFrame;
+        private static BitmapSource? _backgroundSource;
         private static string? _backgroundPath;
         private static int _backgroundToken;
         private static string? _appliedFontKey;
@@ -43,8 +42,11 @@ namespace Bloxstrap.Utility
         /// <summary>Accent every window is painted with, defaulting to BuffStrap red.</summary>
         public static Color AccentColor { get; private set; } = FallbackAccent;
 
-        /// <summary>The themed window backdrop, or null for the normal transparent one.</summary>
+        /// <summary>The themed window backdrop, or null when an image is rendered separately.</summary>
         public static Brush? WindowBackgroundBrush => _backgroundBrush;
+        public static string? BackgroundImagePath => _backgroundPath;
+        public static BitmapSource? BackgroundImageSource => _backgroundSource;
+        public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
 
         public static IReadOnlyList<LauncherTheme> Saved => App.Settings.Prop.Themes;
 
@@ -156,6 +158,9 @@ namespace Bloxstrap.Utility
 
             if (_backgroundBrush is not null)
                 _backgroundBrush.Opacity = Math.Clamp(opacity, 0, 1);
+
+            if (_backgroundPath is not null)
+                RefreshWindows(restyle: false);
         }
 
         /// <summary>
@@ -302,14 +307,19 @@ namespace Bloxstrap.Utility
             var windows = Application.Current?.Windows;
             if (windows is null) return;
 
-            Brush backdrop = (Brush?)_backgroundBrush ?? Brushes.Transparent;
+            Brush backdrop = _backgroundBrush ?? Brushes.Transparent;
 
             foreach (Window window in windows)
             {
                 window.Resources["MainWindowBackgroundBrush"] = backdrop;
 
-                if (restyle && window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
-                    wpfWindow.ApplyTheme();
+                if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
+                {
+                    if (restyle)
+                        wpfWindow.ApplyTheme();
+
+                    wpfWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
+                }
 
                 window.InvalidateVisual();
             }
@@ -426,48 +436,49 @@ namespace Bloxstrap.Utility
         {
             string? requested = theme?.BackgroundImage;
 
-            // Same picture, only the opacity moved: no decode, no new frames.
-            if (requested is not null && requested == _backgroundPath && _backgroundBrush is ImageBrush existingBrush)
+            if (requested is string path && File.Exists(path))
             {
-                existingBrush.Opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
+                if (String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    RefreshWindows(restyle: false);
+                    return;
+                }
+
+                int token = ++_backgroundToken;
+                _backgroundPath = path;
+                _backgroundSource = null;
+                _backgroundBrush = null;
+
+                // GIF animation is hosted by XamlAnimatedGif in a dedicated Image
+                // visual behind each window's content. Static images are decoded
+                // once off-thread and shared as a frozen bitmap.
+                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    RefreshWindows(restyle: false);
+                    return;
+                }
+
+                RefreshWindows(restyle: false);
+                var worker = new Thread(() => DecodeStaticBackground(path, token))
+                {
+                    IsBackground = true,
+                    Name = "BuffStrap theme background"
+                };
+                worker.SetApartmentState(ApartmentState.STA);
+                worker.Start();
                 return;
             }
 
-            // Any request cancels one that is still decoding, including clearing the
-            // background: a picture from the previous theme must never reappear.
-            int token = ++_backgroundToken;
-
-            _gifTimer?.Stop();
-            _gifTimer = null;
-            _backgroundBrush = null;
-            _backgroundPath = null;
-
-            if (requested is not string path || !File.Exists(path))
-            {
-                ApplyBackgroundGradient(theme);
-                return;
-            }
-            double opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
-
-            var worker = new Thread(() => DecodeBackground(path, opacity, token))
-            {
-                IsBackground = true,
-                Name = "BuffStrap theme background"
-            };
-
-            worker.SetApartmentState(ApartmentState.STA);
-            worker.Start();
+            ApplyBackgroundGradient(theme);
         }
 
-        /// <summary>Builds the optional, editable backdrop gradient without decoding any assets.</summary>
+        /// <summary>Builds the optional, editable backdrop gradient without decoding assets.</summary>
         private static void ApplyBackgroundGradient(LauncherTheme? theme)
         {
-            // Any old decoder or animated image must not be allowed to replace the
-            // gradient after the user has selected a non-image background.
+            // A previous static decode must not replace the user's new gradient.
             ++_backgroundToken;
-            _gifTimer?.Stop();
-            _gifTimer = null;
             _backgroundPath = null;
+            _backgroundSource = null;
 
             Color? start = ParseColour(theme?.BackgroundStartColor);
             Color? end = ParseColour(theme?.BackgroundEndColor);
@@ -480,16 +491,25 @@ namespace Bloxstrap.Utility
             {
                 Color first = start ?? end!.Value;
                 Color last = end ?? start!.Value;
-                _backgroundBrush = new LinearGradientBrush(first, last, new Point(0, 0), new Point(1, 1))
+                double angle = Math.Clamp(theme?.BackgroundGradientAngle ?? 45, 0, 360);
+                double radians = angle * Math.PI / 180.0;
+                double dx = Math.Cos(radians) * 0.5;
+                double dy = Math.Sin(radians) * 0.5;
+                var gradient = new LinearGradientBrush(
+                    first,
+                    last,
+                    new Point(0.5 - dx, 0.5 - dy),
+                    new Point(0.5 + dx, 0.5 + dy))
                 {
-                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 1, 0, 1)
+                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1)
                 };
+                _backgroundBrush = gradient;
             }
 
             RefreshWindows(restyle: false);
         }
 
-        private static void DecodeBackground(string path, double opacity, int token)
+        private static void DecodeStaticBackground(string path, int token)
         {
             try
             {
@@ -498,200 +518,43 @@ namespace Bloxstrap.Utility
                     BitmapCreateOptions.IgnoreImageCache,
                     BitmapCacheOption.OnLoad);
 
-                var frames = decoder.Frames;
-                if (frames.Count == 0)
-                    return;
+                if (decoder.Frames.Count == 0)
+                    throw new InvalidDataException("The selected image contains no decodable frame.");
 
-                // A GIF's own timing is part of the animation; playing it at a fixed
-                // rate is what made a real GIF look mangled.
-                List<int> delays = ReadGifDelays(path);
-                var durations = new List<int>(frames.Count);
-
-                for (int i = 0; i < frames.Count; i++)
-                    durations.Add(i < delays.Count ? delays[i] : 100);
-
-                // Only whole frames are kept, and a dropped frame's time is added to
-                // the one that stays, so long GIFs keep their speed and act.
-                int budget = FrameBudget(frames[0]);
-                int stride = Math.Max(1, (int)Math.Ceiling(frames.Count / (double)budget));
-
-                var pictures = new List<BitmapSource>();
-                var timings = new List<int>();
-                int pending = 0;
-
-                // A layered, transparent window has to recompose itself on every
-                // frame, so short GIF frames are merged into ~12 per second. The
-                // picture still plays at the speed the file asks for.
-                const int MinFrame = 80;
-
-                for (int i = 0; i < frames.Count; i++)
+                BitmapSource image = decoder.Frames[0];
+                if (!image.IsFrozen)
                 {
-                    pending += durations[i];
-
-                    bool last = i == frames.Count - 1;
-
-                    if (!last && !(i % stride == 0 && pending >= MinFrame))
-                        continue;
-
-                    var frame = frames[i];
-
-                    if (!frame.IsFrozen && frame.CanFreeze)
-                        frame.Freeze();
-
-                    pictures.Add(frame);
-                    timings.Add(Math.Clamp(pending, 30, 4000));
-                    pending = 0;
+                    if (!image.CanFreeze)
+                        throw new InvalidDataException("The selected image cannot be shared with the UI renderer.");
+                    image.Freeze();
                 }
 
-                var dispatcher = Application.Current?.Dispatcher;
-                if (dispatcher is null)
-                    return;
-
-                dispatcher.BeginInvoke(() =>
+                Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
-                    if (token != _backgroundToken)
+                    if (token != _backgroundToken || !String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
                         return;
 
-                    var brush = new ImageBrush(pictures[0])
-                    {
-                        Stretch = Stretch.UniformToFill,
-                        AlignmentX = AlignmentX.Center,
-                        AlignmentY = AlignmentY.Center,
-                        Opacity = Math.Clamp(Active?.BackgroundOpacity ?? opacity, 0, 1)
-                    };
-
-                    _backgroundBrush = brush;
-                    _backgroundPath = path;
-                    _gifFrame = 0;
-
-                    if (pictures.Count > 1)
-                    {
-                        _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(timings[0]) };
-
-                        _gifTimer.Tick += (_, _) =>
-                        {
-                            // Nothing is repainted while BuffStrap is in the background
-                            // or minimised, so a GIF never costs anything it cannot show.
-                            if (Application.Current?.Windows.Cast<Window>().Any(w => w.IsActive) != true)
-                                return;
-
-                            _gifFrame = (_gifFrame + 1) % pictures.Count;
-                            brush.ImageSource = pictures[_gifFrame];
-
-                            // Each frame keeps its own delay in the file.
-                            _gifTimer!.Interval = TimeSpan.FromMilliseconds(timings[_gifFrame]);
-                        };
-
-                        _gifTimer.Start();
-                    }
-
+                    _backgroundSource = image;
                     RefreshWindows(restyle: false);
                 });
             }
             catch (Exception ex)
             {
-                App.Logger.WriteLine("ThemeManager::DecodeBackground", ex.ToString());
-            }
-        }
-
-        /// <summary>
-        /// Reads the delay of every GIF frame straight from the file, in
-        /// milliseconds. Anything that is not a GIF gets one frame's worth.
-        /// </summary>
-        private static List<int> ReadGifDelays(string path)
-        {
-            var delays = new List<int>();
-
-            try
-            {
-                byte[] data = File.ReadAllBytes(path);
-
-                if (data.Length < 13 || Encoding.ASCII.GetString(data, 0, 3) != "GIF")
-                    return delays;
-
-                int p = 6;
-                int screen = data[p + 4];
-                p += 7;
-
-                if ((screen & 0x80) != 0)
-                    p += 3 * (1 << ((screen & 0x07) + 1));
-
-                int last = 0;
-
-                while (p < data.Length)
+                App.Logger.WriteLine("ThemeManager::DecodeStaticBackground", ex.ToString());
+                Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
-                    byte block = data[p++];
-
-                    if (block == 0x21)
-                    {
-                        if (p >= data.Length) break;
-
-                        byte label = data[p++];
-
-                        if (label == 0xF9 && p + 4 < data.Length && data[p] == 4)
-                        {
-                            int delay = data[p + 2] | (data[p + 3] << 8);
-                            // 0 and 1 hundredths are shown as 100ms by every browser.
-                            last = delay <= 1 ? 100 : delay * 10;
-                        }
-
-                        while (p < data.Length && data[p] != 0)
-                            p += 1 + data[p];
-
-                        p++;
-                    }
-                    else if (block == 0x2C)
-                    {
-                        if (p + 9 > data.Length) break;
-
-                        int image = data[p + 8];
-                        p += 9;
-
-                        if ((image & 0x80) != 0)
-                            p += 3 * (1 << ((image & 0x07) + 1));
-
-                        p++; // LZW minimum code size
-
-                        while (p < data.Length && data[p] != 0)
-                            p += 1 + data[p];
-
-                        p++;
-                        delays.Add(last == 0 ? 100 : last);
-                        last = 0;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
+                    if (token == _backgroundToken && String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
+                        ApplyBackgroundGradient(Active);
+                });
             }
-            catch (Exception ex)
-            {
-                App.Logger.WriteLine("ThemeManager::ReadGifDelays", ex.Message);
-            }
-
-            return delays;
         }
 
-        /// <summary>
-        /// How many frames fit in a sensible amount of memory for one picture,
-        /// based on the size of a single frame.
-        /// </summary>
-        private static int FrameBudget(BitmapSource frame)
-        {
-            long perFrame = Math.Max(1L, (long)frame.PixelWidth * frame.PixelHeight * 4);
-            long budget = 384L * 1024 * 1024;
-
-            return (int)Math.Clamp(budget / perFrame, 30, 600);
-        }
-
-        /// <summary>Releases the animated background, so no frames tick while the app exits.</summary>
+        /// <summary>Stops pending image work and releases theme artwork at application shutdown.</summary>
         public static void Shutdown()
         {
             _backgroundToken++;
-            _gifTimer?.Stop();
-            _gifTimer = null;
             _backgroundBrush = null;
+            _backgroundSource = null;
             _backgroundPath = null;
         }
 

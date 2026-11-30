@@ -145,6 +145,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 ? "None"
                 : $"{_draft.BackgroundStartColor ?? _draft.BackgroundEndColor} to {_draft.BackgroundEndColor ?? _draft.BackgroundStartColor}";
 
+            BackgroundAngleSlider.Value = Math.Clamp(_draft.BackgroundGradientAngle, 0, 360);
+            BackgroundAngleText.Text = $"{(int)Math.Round(_draft.BackgroundGradientAngle)}°";
+
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
@@ -238,6 +241,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.BackgroundOpacity = e.NewValue;
             OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
             ThemeManager.SetBackgroundOpacity(e.NewValue);
+        }
+
+        private void BackgroundAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || BackgroundAngleText is null) return;
+
+            _draft.BackgroundGradientAngle = e.NewValue;
+            BackgroundAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
+            ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
         }
 
         private void New_Click(object sender, RoutedEventArgs e)
