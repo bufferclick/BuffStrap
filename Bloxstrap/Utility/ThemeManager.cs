@@ -23,7 +23,7 @@ namespace Bloxstrap.Utility
     public static class ThemeManager
     {
         private const string Magic = "BUFFSTRAPTHEME1";
-        private const int MaxAssetBytes = 8 * 1024 * 1024;
+        public const int MaxAssetBytes = 20 * 1024 * 1024;
         private static readonly byte[] Salt = Encoding.UTF8.GetBytes("BuffStrap theme vault v1");
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
@@ -34,6 +34,66 @@ namespace Bloxstrap.Utility
         private static int _backgroundToken;
         private static string? _appliedFontKey;
         private static string? _appliedIconKey;
+        private static MediaPlayer? _themeSongPlayer;
+        private static string? _themeSongPath;
+
+        public static bool IsThemeSongPlaying => _themeSongPlayer is not null && _themeSongPath is not null;
+
+        public static void SetThemeSongVolume(int volume)
+        {
+            if (_themeSongPlayer is not null)
+                _themeSongPlayer.Volume = Math.Clamp(volume, 0, 100) / 100.0;
+        }
+
+        /// <summary>Manual playlist playback takes priority over a theme soundtrack.</summary>
+        public static void StopThemeSong()
+        {
+            _themeSongPlayer?.Close();
+            _themeSongPlayer = null;
+            _themeSongPath = null;
+        }
+
+        private static void ApplyThemeSong(LauncherTheme? theme)
+        {
+            string? path = theme?.ThemeSongPath;
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                StopThemeSong();
+                return;
+            }
+
+            if (String.Equals(path, _themeSongPath, StringComparison.OrdinalIgnoreCase)
+                && _themeSongPlayer is not null)
+                return;
+
+            StopThemeSong();
+            if (MusicPlayer.State != MusicState.Stopped)
+                MusicPlayer.Stop();
+
+            try
+            {
+                var player = new MediaPlayer { Volume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1) };
+                player.MediaEnded += (_, _) =>
+                {
+                    try { player.Position = TimeSpan.Zero; player.Play(); }
+                    catch (Exception ex) { App.Logger.WriteLine("ThemeManager::ThemeSongLoop", ex.Message); }
+                };
+                player.MediaFailed += (_, e) =>
+                {
+                    App.Logger.WriteLine("ThemeManager::ThemeSong", e.ErrorException?.Message ?? "Could not play theme song.");
+                    if (ReferenceEquals(_themeSongPlayer, player)) StopThemeSong();
+                };
+                player.Open(new Uri(path, UriKind.Absolute));
+                player.Play();
+                _themeSongPlayer = player;
+                _themeSongPath = path;
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::ThemeSong", ex.Message);
+                StopThemeSong();
+            }
+        }
 
         public static string ThemesRoot => Path.Combine(Paths.Base, "Themes");
 
@@ -42,8 +102,21 @@ namespace Bloxstrap.Utility
         /// <summary>Accent every window is painted with, defaulting to BuffStrap red.</summary>
         public static Color AccentColor { get; private set; } = FallbackAccent;
 
-        /// <summary>The themed window backdrop, or null when an image is rendered separately.</summary>
-        public static Brush? WindowBackgroundBrush => _backgroundBrush;
+        /// <summary>The themed window backdrop, with an opaque fallback for reliable hit-testing.</summary>
+        public static Brush WindowBackgroundBrush => _backgroundBrush ?? FallbackWindowBrush;
+
+        private static Brush FallbackWindowBrush
+        {
+            get
+            {
+                Color colour = App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark
+                    ? Color.FromRgb(0x20, 0x20, 0x20)
+                    : Color.FromRgb(0xFA, 0xFA, 0xFA);
+                var brush = new SolidColorBrush(colour);
+                brush.Freeze();
+                return brush;
+            }
+        }
         public static string? BackgroundImagePath => _backgroundPath;
         public static BitmapSource? BackgroundImageSource => _backgroundSource;
         public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
@@ -91,6 +164,8 @@ namespace Bloxstrap.Utility
 
             if (changed)
                 App.Settings.Save();
+
+            ApplyThemeSong(theme);
         }
 
         /// <summary>
@@ -150,14 +225,23 @@ namespace Bloxstrap.Utility
                 ApplyBackgroundGradient(theme);
         }
 
-        /// <summary>Changes how strong the background is without decoding it again.</summary>
-        public static void SetBackgroundOpacity(double opacity)
+        /// <summary>Reapplies image focal-point positioning without reloading image data.</summary>
+        public static void RefreshBackgroundPosition(LauncherTheme? theme)
         {
-            if (Active is not null)
-                Active.BackgroundOpacity = Math.Clamp(opacity, 0, 1);
+            Active = theme;
+            RefreshWindows(restyle: false);
+        }
+
+        /// <summary>Changes how strong the background is without decoding it again.</summary>
+        public static void SetBackgroundOpacity(LauncherTheme? theme, double opacity)
+        {
+            double value = Math.Clamp(opacity, 0, 1);
+            Active = theme;
+            if (theme is not null)
+                theme.BackgroundOpacity = value;
 
             if (_backgroundBrush is not null)
-                _backgroundBrush.Opacity = Math.Clamp(opacity, 0, 1);
+                _backgroundBrush.Opacity = value;
 
             if (_backgroundPath is not null)
                 RefreshWindows(restyle: false);
@@ -259,7 +343,10 @@ namespace Bloxstrap.Utility
 
         private static LinearGradientBrush Gradient(Color start, Color end)
         {
-            var brush = new LinearGradientBrush(start, end, new Point(0, 0), new Point(1, 1));
+            var brush = new LinearGradientBrush(start, end, new Point(0, 0), new Point(1, 1))
+            {
+                ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
+            };
             brush.Freeze();
             return brush;
         }
@@ -307,7 +394,7 @@ namespace Bloxstrap.Utility
             var windows = Application.Current?.Windows;
             if (windows is null) return;
 
-            Brush backdrop = _backgroundBrush ?? Brushes.Transparent;
+            Brush backdrop = WindowBackgroundBrush;
 
             foreach (Window window in windows)
             {
@@ -501,7 +588,8 @@ namespace Bloxstrap.Utility
                     new Point(0.5 - dx, 0.5 - dy),
                     new Point(0.5 + dx, 0.5 + dy))
                 {
-                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1)
+                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1),
+                    ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
                 };
                 _backgroundBrush = gradient;
             }
@@ -556,6 +644,7 @@ namespace Bloxstrap.Utility
             _backgroundBrush = null;
             _backgroundSource = null;
             _backgroundPath = null;
+            StopThemeSong();
         }
 
         public static void Save() => App.Settings.Save();
@@ -647,6 +736,9 @@ namespace Bloxstrap.Utility
             portable.BackgroundData = ReadBase64(theme.BackgroundImage);
             portable.IconData = ReadBase64(theme.IconPath);
             portable.FontData = ReadBase64(theme.FontPath);
+            portable.ThemeSongData = ReadBase64(theme.ThemeSongPath);
+            portable.ThemeSongExtension = theme.ThemeSongPath is null ? null : Path.GetExtension(theme.ThemeSongPath);
+            portable.BackgroundImage = portable.IconPath = portable.FontPath = portable.ThemeSongPath = null;
 
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(portable);
 
@@ -672,6 +764,9 @@ namespace Bloxstrap.Utility
         /// <summary>Decrypts a shared theme, rejecting anything that fails the check.</summary>
         public static LauncherTheme Import(string path)
         {
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.Length > 110L * 1024 * 1024)
+                throw new InvalidDataException("The theme file is too large to import.");
             byte[] data = File.ReadAllBytes(path);
             int header = Magic.Length;
 
@@ -708,6 +803,8 @@ namespace Bloxstrap.Utility
             if (IsPreset(theme.Name)) theme.Name += " (imported)";
 
             theme.BackgroundOpacity = Math.Clamp(theme.BackgroundOpacity, 0, 1);
+            theme.BackgroundFocusX = Math.Clamp(theme.BackgroundFocusX, 0, 1);
+            theme.BackgroundFocusY = Math.Clamp(theme.BackgroundFocusY, 0, 1);
 
             string directory = Path.Combine(ThemesRoot, SafeName(theme.Name));
             Directory.CreateDirectory(directory);
@@ -715,12 +812,13 @@ namespace Bloxstrap.Utility
             theme.BackgroundImage = WriteAsset(directory, "background", theme.BackgroundData);
             theme.IconPath = WriteAsset(directory, "icon", theme.IconData);
             theme.FontPath = WriteAsset(directory, "font", theme.FontData);
-            theme.BackgroundData = theme.IconData = theme.FontData = null;
+            theme.ThemeSongPath = WriteAsset(directory, "song", theme.ThemeSongData, theme.ThemeSongExtension);
+            theme.BackgroundData = theme.IconData = theme.FontData = theme.ThemeSongData = null;
 
             return theme;
         }
 
-        private static string? WriteAsset(string directory, string prefix, string? base64)
+        private static string? WriteAsset(string directory, string prefix, string? base64, string? requestedExtension = null)
         {
             if (String.IsNullOrWhiteSpace(base64)) return null;
 
@@ -728,12 +826,17 @@ namespace Bloxstrap.Utility
             try { bytes = Convert.FromBase64String(base64); }
             catch (FormatException) { return null; }
 
-            if (bytes.Length == 0 || bytes.Length > MaxAssetBytes) return null;
+            if (bytes.Length == 0) return null;
+            if (bytes.Length > MaxAssetBytes)
+                throw new InvalidDataException($"Each theme asset must be no larger than {MaxAssetBytes / 1024 / 1024} MB.");
 
             string extension = prefix switch
             {
                 "font" => bytes.Length > 4 && bytes[0] == 0x4F && bytes[1] == 0x54 ? ".otf" : ".ttf",
                 "icon" => ".png",
+                "song" when new[] { ".mp3", ".wav", ".aiff", ".aif", ".wma", ".m4a" }
+                    .Contains((requestedExtension ?? "").ToLowerInvariant()) => requestedExtension!.ToLowerInvariant(),
+                "song" => throw new InvalidDataException("The theme song format is not supported."),
                 _ => GuessImageExtension(bytes)
             };
 
@@ -761,9 +864,12 @@ namespace Bloxstrap.Utility
             {
                 if (path is null || !File.Exists(path)) return null;
                 var info = new FileInfo(path);
-                if (info.Length == 0 || info.Length > MaxAssetBytes) return null;
+                if (info.Length == 0) return null;
+                if (info.Length > MaxAssetBytes)
+                    throw new InvalidDataException($"Theme assets must be no larger than {MaxAssetBytes / 1024 / 1024} MB.");
                 return Convert.ToBase64String(File.ReadAllBytes(path));
             }
+            catch (InvalidDataException) { throw; }
             catch (Exception) { return null; }
         }
 

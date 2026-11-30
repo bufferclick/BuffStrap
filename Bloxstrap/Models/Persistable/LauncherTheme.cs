@@ -25,7 +25,14 @@ namespace Bloxstrap.Models.Persistable
         public double BackgroundGradientAngle { get; set; } = 45;
 
         public string? BackgroundImage { get; set; }
+        /// <summary>Normalized focal point for cover-cropped background images.</summary>
+        public double BackgroundFocusX { get; set; } = 0.5;
+        public double BackgroundFocusY { get; set; } = 0.5;
         public double BackgroundOpacity { get; set; } = 0.35;
+        /// <summary>Optional looping soundtrack selected for this theme.</summary>
+        public string? ThemeSongPath { get; set; }
+        public string? ThemeSongExtension { get; set; }
+        public string? ThemeSongData { get; set; }
         public string? IconPath { get; set; }
         public string? FontFamily { get; set; }
         public string? FontPath { get; set; }

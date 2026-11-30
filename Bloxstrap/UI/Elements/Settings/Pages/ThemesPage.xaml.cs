@@ -147,11 +147,14 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             BackgroundAngleSlider.Value = Math.Clamp(_draft.BackgroundGradientAngle, 0, 360);
             BackgroundAngleText.Text = $"{(int)Math.Round(_draft.BackgroundGradientAngle)}°";
+            FocusXSlider.Value = Math.Clamp(_draft.BackgroundFocusX, 0, 1);
+            FocusYSlider.Value = Math.Clamp(_draft.BackgroundFocusY, 0, 1);
 
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
+            ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : Path.GetFileName(_draft.ThemeSongPath);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
             FontText.Text = _draft.FontPath is not null
                 ? "Imported: " + Path.GetFileName(_draft.FontPath)
@@ -240,7 +243,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _draft.BackgroundOpacity = e.NewValue;
             OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
-            ThemeManager.SetBackgroundOpacity(e.NewValue);
+            ThemeManager.SetBackgroundOpacity(_draft, e.NewValue);
+            QueueSave();
         }
 
         private void BackgroundAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -250,6 +254,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.BackgroundGradientAngle = e.NewValue;
             BackgroundAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
             ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
+        }
+
+        private void BackgroundFocus_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading) return;
+
+            _draft.BackgroundFocusX = FocusXSlider.Value;
+            _draft.BackgroundFocusY = FocusYSlider.Value;
+            ThemeManager.RefreshBackgroundPosition(_draft);
             QueueSave();
         }
 
@@ -424,6 +438,56 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
+        }
+
+        private void PickThemeSong_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isPreset)
+            {
+                Frontend.ShowMessageBox("Duplicate the built-in theme before adding a song.", MessageBoxImage.Information);
+                return;
+            }
+
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose a looping theme song (20 MB maximum)",
+                Filter = "Audio files (*.mp3;*.wav;*.aiff;*.aif;*.wma;*.m4a)|*.mp3;*.wav;*.aiff;*.aif;*.wma;*.m4a"
+            };
+            if (dialog.ShowDialog() != true) return;
+
+            try
+            {
+                var info = new FileInfo(dialog.FileName);
+                if (info.Length == 0 || info.Length > ThemeManager.MaxAssetBytes)
+                    throw new InvalidDataException("Theme songs must be between 1 byte and 20 MB.");
+
+                string extension = info.Extension.ToLowerInvariant();
+                string safeName = new string((_savedName ?? _draft.Name).Select(c =>
+                    Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
+                string directory = Path.Combine(ThemeManager.ThemesRoot, String.IsNullOrWhiteSpace(safeName) ? "theme" : safeName);
+                Directory.CreateDirectory(directory);
+                string destination = Path.Combine(directory, "theme-song" + extension);
+                File.Copy(dialog.FileName, destination, true);
+
+                _draft.ThemeSongPath = destination;
+                _draft.ThemeSongExtension = extension;
+                ThemeSongText.Text = Path.GetFileName(destination);
+                ThemeManager.Apply(_draft);
+                QueueSave();
+            }
+            catch (Exception ex)
+            {
+                Frontend.ShowMessageBox("Could not use that theme song.\n\n" + ex.Message, MessageBoxImage.Error);
+            }
+        }
+
+        private void ClearThemeSong_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.ThemeSongPath = null;
+            _draft.ThemeSongExtension = null;
+            ThemeSongText.Text = "None";
+            ThemeManager.Apply(_draft);
+            QueueSave();
         }
 
         private void PickIcon_Click(object sender, RoutedEventArgs e)

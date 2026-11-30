@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 using Windows.Win32.Foundation;
 using Windows.Win32;
@@ -28,6 +29,7 @@ namespace Bloxstrap.UI.Elements.Base
         private Grid? _themeBackgroundRoot;
         private Image? _themeBackgroundImage;
         private string? _themeBackgroundPath;
+        private readonly DispatcherTimer _backgroundLayoutTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
         public bool EnableNativeResizeHitTesting { get; set; }
@@ -36,6 +38,15 @@ namespace Bloxstrap.UI.Elements.Base
 
         public WpfUiWindow()
         {
+            _backgroundLayoutTimer.Tick += (_, _) =>
+            {
+                _backgroundLayoutTimer.Stop();
+                UpdateBackgroundImageLayout();
+
+                if (_themeBackgroundImage?.Source is BitmapSource)
+                    RenderOptions.SetBitmapScalingMode(_themeBackgroundImage, BitmapScalingMode.HighQuality);
+            };
+
             ApplyTheme();
             Loaded += (_, _) => ApplyThemeBackground(
                 Bloxstrap.Utility.ThemeManager.BackgroundImagePath,
@@ -59,8 +70,7 @@ namespace Bloxstrap.UI.Elements.Base
 
             // A saved theme can put an image or GIF behind everything; otherwise the
             // window keeps its transparent backdrop.
-            this.Resources["MainWindowBackgroundBrush"] = Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush
-                ?? new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+            this.Resources["MainWindowBackgroundBrush"] = Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush;
 
             //if (App.Settings.Prop.UseAcrylicBackground && useAcrylic)
             //{
@@ -119,6 +129,7 @@ namespace Bloxstrap.UI.Elements.Base
                 _themeBackgroundRoot = root;
                 _themeBackgroundImage = null;
                 _themeBackgroundPath = null;
+                root.SizeChanged += (_, _) => QueueBackgroundLayoutUpdate();
             }
 
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
@@ -133,9 +144,9 @@ namespace Bloxstrap.UI.Elements.Base
                 return;
             }
 
-            // The Window's own opaque theme background remains underneath this
-            // image. The image itself never becomes the root hit-test surface.
-            root.Background = Brushes.Transparent;
+            // Keep an opaque backing surface for reliable hit-testing while the
+            // image loads and in transparent gaps; the artwork is non-interactive.
+            root.Background = backdrop ?? Brushes.Transparent;
 
             if (_themeBackgroundImage is null || !String.Equals(_themeBackgroundPath, imagePath, StringComparison.OrdinalIgnoreCase))
             {
@@ -187,7 +198,47 @@ namespace Bloxstrap.UI.Elements.Base
             }
 
             _themeBackgroundImage.Opacity = Math.Clamp(opacity, 0, 1);
+            UpdateBackgroundImageLayout();
             InvalidateVisual();
+        }
+
+        private void QueueBackgroundLayoutUpdate()
+        {
+            if (_themeBackgroundImage?.Source is BitmapSource)
+            {
+                // A full-quality resample on every WM_SIZE during a drag can pin
+                // the WPF dispatcher for large artwork. Use the fast scaler while
+                // resizing and do the precise crop once the user pauses.
+                RenderOptions.SetBitmapScalingMode(_themeBackgroundImage, BitmapScalingMode.LowQuality);
+                _backgroundLayoutTimer.Stop();
+                _backgroundLayoutTimer.Start();
+            }
+        }
+
+        private void UpdateBackgroundImageLayout()
+        {
+            if (_themeBackgroundRoot is null || _themeBackgroundImage is null
+                || _themeBackgroundImage.Source is not BitmapSource bitmap
+                || _themeBackgroundRoot.ActualWidth <= 0 || _themeBackgroundRoot.ActualHeight <= 0)
+                return;
+
+            double rootWidth = _themeBackgroundRoot.ActualWidth;
+            double rootHeight = _themeBackgroundRoot.ActualHeight;
+            double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
+            double width = Math.Max(rootWidth, rootHeight * aspect);
+            double height = Math.Max(rootHeight, rootWidth / aspect);
+            var active = Bloxstrap.Utility.ThemeManager.Active;
+            double focusX = Math.Clamp(active?.BackgroundFocusX ?? 0.5, 0, 1);
+            double focusY = Math.Clamp(active?.BackgroundFocusY ?? 0.5, 0, 1);
+
+            _themeBackgroundImage.Stretch = Stretch.Fill;
+            _themeBackgroundImage.HorizontalAlignment = HorizontalAlignment.Left;
+            _themeBackgroundImage.VerticalAlignment = VerticalAlignment.Top;
+            _themeBackgroundImage.Width = width;
+            _themeBackgroundImage.Height = height;
+            _themeBackgroundImage.RenderTransform = new TranslateTransform(
+                -(width - rootWidth) * focusX,
+                -(height - rootHeight) * focusY);
         }
 
         protected override void OnSourceInitialized(EventArgs e)

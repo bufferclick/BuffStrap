@@ -13,8 +13,8 @@
 
         <Grid Margin="0,18,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" MinWidth="300" />
             </Grid.ColumnDefinitions>
 
             <StackPanel>
@@ -138,6 +138,16 @@
                                TextTrimming="CharacterEllipsis" MaxWidth="200"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
+                <TextBlock Text="IMAGE FOCAL POSITION" FontSize="11" FontWeight="SemiBold" Margin="0,12,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Choose which part of a cover-cropped image stays in view." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <TextBlock Text="Horizontal" Width="72" VerticalAlignment="Center" FontSize="12" />
+                    <Slider x:Name="FocusXSlider" Width="180" Minimum="0" Maximum="1" Value="0.5" ValueChanged="BackgroundFocus_Changed" AutomationProperties.Name="Background image horizontal focal position" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="Vertical" Width="72" VerticalAlignment="Center" FontSize="12" />
+                    <Slider x:Name="FocusYSlider" Width="180" Minimum="0" Maximum="1" Value="0.5" ValueChanged="BackgroundFocus_Changed" AutomationProperties.Name="Background image vertical focal position" />
+                </StackPanel>
 
                 <TextBlock Text="BACKGROUND OPACITY" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <TextBlock Text="Controls the image or custom gradient strength over the launcher."
@@ -173,11 +183,41 @@
                 <TextBlock x:Name="FontText" Margin="0,6,0,0" FontSize="12" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
-                <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                    <ui:Button Content="Duplicate" Appearance="Primary" Click="SaveAs_Click" />
-                    <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
-                    <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Margin="8,0,0,0" Click="Export_Click" />
-                    <ui:Button Content="Import .buffstrap" Icon="FolderOpen16" Margin="8,0,0,0" Click="Import_Click" />
+                <TextBlock Text="THEME SONG" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="Loops while this theme is active. Starting playlist music stops the theme song. Maximum size: 20 MB."
+                           FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <WrapPanel Margin="0,7,0,0">
+                    <ui:Button Content="Choose song" Click="PickThemeSong_Click" />
+                    <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearThemeSong_Click" />
+                    <TextBlock x:Name="ThemeSongText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               TextTrimming="CharacterEllipsis" MaxWidth="240" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </WrapPanel>
+
+                <TextBlock Text="LIVE PREVIEW" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <Border Margin="0,7,0,0" Padding="12" CornerRadius="10" BorderThickness="1"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                        Background="{DynamicResource ApplicationBackgroundBrush}">
+                    <StackPanel>
+                        <TextBlock Text="Your theme in action" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock Text="Buttons, panels and accent colours update as you edit." FontSize="11" Margin="0,3,0,8"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" />
+                        <WrapPanel>
+                            <ui:Button Content="Example button" Appearance="Primary" />
+                            <Border Margin="8,0,0,0" Padding="9,5" CornerRadius="6"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <TextBlock Text="Sample panel" VerticalAlignment="Center" FontSize="12" />
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Margin="0,22,0,0" HorizontalAlignment="Left">
+                    <WrapPanel>
+                        <ui:Button Content="Duplicate" Appearance="Primary" Click="SaveAs_Click" />
+                        <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
+                    </WrapPanel>
+                    <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Margin="0,8,0,0" Click="Export_Click" HorizontalAlignment="Left" />
+                    <ui:Button Content="Import .buffstrap" Icon="FolderOpen16" Margin="0,8,0,0" Click="Import_Click" HorizontalAlignment="Left" />
                 </StackPanel>
 
                 <Popup x:Name="ColorPopup" AllowsTransparency="True" StaysOpen="False" Placement="Bottom" VerticalOffset="8">

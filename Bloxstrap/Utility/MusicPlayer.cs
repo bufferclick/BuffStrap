@@ -121,6 +121,8 @@ namespace Bloxstrap.Utility
 
                 if (_reader is not null && _fade is null)
                     _reader.Volume = Volume / 100f;
+
+                ThemeManager.SetThemeSongVolume(Volume);
             }
         }
 
@@ -159,7 +161,7 @@ namespace Bloxstrap.Utility
 
         public static void EnsureStart()
         {
-            if (!App.Settings.Prop.MusicEnabled || State != MusicState.Stopped || Playlist().Count == 0)
+            if (!App.Settings.Prop.MusicEnabled || ThemeManager.IsThemeSongPlaying || State != MusicState.Stopped || Playlist().Count == 0)
                 return;
 
             Play(TimeSpan.FromSeconds(2));
@@ -243,6 +245,8 @@ namespace Bloxstrap.Utility
 
         private static void Open(string path, TimeSpan fadeIn)
         {
+            // An explicitly started playlist track supersedes the active theme song.
+            ThemeManager.StopThemeSong();
             Close();
 
             try
