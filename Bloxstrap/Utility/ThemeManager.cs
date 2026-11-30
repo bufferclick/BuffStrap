@@ -532,6 +532,11 @@ namespace Bloxstrap.Utility
 
                         _gifTimer.Tick += (_, _) =>
                         {
+                            // Nothing is repainted while BuffStrap is in the background
+                            // or minimised, so a GIF never costs anything it cannot show.
+                            if (Application.Current?.Windows.Cast<Window>().Any(w => w.IsActive) != true)
+                                return;
+
                             _gifFrame = (_gifFrame + 1) % pictures.Count;
                             brush.ImageSource = pictures[_gifFrame];
 
