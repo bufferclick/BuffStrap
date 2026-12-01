@@ -27,6 +27,8 @@ namespace Bloxstrap.Utility
         private static readonly byte[] Salt = Encoding.UTF8.GetBytes("BuffStrap theme vault v1");
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
+        private static readonly Color DefaultButtonFill = Color.FromRgb(0xA3, 0x4D, 0x54);
+        private static readonly ImageBrush GradientDither = CreateGradientDither();
 
         private static Brush? _backgroundBrush;
         private static BitmapSource? _backgroundSource;
@@ -36,21 +38,58 @@ namespace Bloxstrap.Utility
         private static string? _appliedIconKey;
         private static MediaPlayer? _themeSongPlayer;
         private static string? _themeSongPath;
+        private static DispatcherTimer? _themeSongFadeTimer;
+        private static DispatcherTimer? _themeSongLoopTimer;
+        private static double _themeSongTargetVolume;
 
         public static bool IsThemeSongPlaying => _themeSongPlayer is not null && _themeSongPath is not null;
 
         public static void SetThemeSongVolume(int volume)
         {
-            if (_themeSongPlayer is not null)
-                _themeSongPlayer.Volume = Math.Clamp(volume, 0, 100) / 100.0;
+            _themeSongTargetVolume = Math.Clamp(volume, 0, 100) / 100.0;
+            if (_themeSongPlayer is not null && _themeSongFadeTimer?.IsEnabled != true)
+                _themeSongPlayer.Volume = _themeSongTargetVolume;
         }
 
         /// <summary>Manual playlist playback takes priority over a theme soundtrack.</summary>
         public static void StopThemeSong()
         {
+            _themeSongFadeTimer?.Stop();
+            _themeSongLoopTimer?.Stop();
+            _themeSongFadeTimer = null;
+            _themeSongLoopTimer = null;
             _themeSongPlayer?.Close();
             _themeSongPlayer = null;
             _themeSongPath = null;
+        }
+
+        private static void FadeThemeSong(double target, TimeSpan duration, Action? completed = null)
+        {
+            var player = _themeSongPlayer;
+            if (player is null) return;
+
+            _themeSongFadeTimer?.Stop();
+            double initial = player.Volume;
+            DateTime started = DateTime.UtcNow;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += (_, _) =>
+            {
+                if (!ReferenceEquals(_themeSongPlayer, player))
+                {
+                    timer.Stop();
+                    return;
+                }
+
+                double progress = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
+                player.Volume = initial + (target - initial) * progress;
+                if (progress < 1) return;
+
+                timer.Stop();
+                if (ReferenceEquals(_themeSongFadeTimer, timer)) _themeSongFadeTimer = null;
+                completed?.Invoke();
+            };
+            _themeSongFadeTimer = timer;
+            timer.Start();
         }
 
         private static void ApplyThemeSong(LauncherTheme? theme)
@@ -72,10 +111,35 @@ namespace Bloxstrap.Utility
 
             try
             {
-                var player = new MediaPlayer { Volume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1) };
+                var player = new MediaPlayer { Volume = 0 };
+                _themeSongTargetVolume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1);
+                player.MediaOpened += (_, _) =>
+                {
+                    if (!ReferenceEquals(_themeSongPlayer, player)) return;
+                    player.Play();
+                    FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
+                    _themeSongLoopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                    _themeSongLoopTimer.Tick += (_, _) =>
+                    {
+                        if (!ReferenceEquals(_themeSongPlayer, player) || player.NaturalDuration.HasTimeSpan == false) return;
+                        var duration = player.NaturalDuration.TimeSpan;
+                        if (duration > TimeSpan.FromSeconds(2) && player.Position >= duration - TimeSpan.FromSeconds(2)
+                            && _themeSongFadeTimer?.IsEnabled != true)
+                            FadeThemeSong(0, TimeSpan.FromSeconds(2));
+                    };
+                    _themeSongLoopTimer.Start();
+                };
                 player.MediaEnded += (_, _) =>
                 {
-                    try { player.Position = TimeSpan.Zero; player.Play(); }
+                    try
+                    {
+                        _themeSongLoopTimer?.Stop();
+                        player.Volume = 0;
+                        player.Position = TimeSpan.Zero;
+                        player.Play();
+                        FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
+                        _themeSongLoopTimer?.Start();
+                    }
                     catch (Exception ex) { App.Logger.WriteLine("ThemeManager::ThemeSongLoop", ex.Message); }
                 };
                 player.MediaFailed += (_, e) =>
@@ -83,10 +147,9 @@ namespace Bloxstrap.Utility
                     App.Logger.WriteLine("ThemeManager::ThemeSong", e.ErrorException?.Message ?? "Could not play theme song.");
                     if (ReferenceEquals(_themeSongPlayer, player)) StopThemeSong();
                 };
-                player.Open(new Uri(path, UriKind.Absolute));
-                player.Play();
                 _themeSongPlayer = player;
                 _themeSongPath = path;
+                player.Open(new Uri(path, UriKind.Absolute));
             }
             catch (Exception ex)
             {
@@ -275,12 +338,14 @@ namespace Bloxstrap.Utility
             var resources = Application.Current?.Resources;
             if (resources is null) return;
 
-            Color start = ParseColour(theme?.ButtonStartColor) ?? AccentColor;
-            Color end = ParseColour(theme?.ButtonEndColor) ?? AccentColor;
+            // Keep the focus/selection accent independent of primary button fills.
+            // The flat button fallback is a stable product colour, not AccentColor.
+            Color start = ParseColour(theme?.ButtonStartColor) ?? DefaultButtonFill;
+            Color end = ParseColour(theme?.ButtonEndColor) ?? start;
 
-            Brush fill = ParseColour(theme?.ButtonStartColor) is not null
-                ? Gradient(start, end)
-                : Solid(AccentColor);
+            Brush fill = theme?.ButtonStartColor is not null || theme?.ButtonEndColor is not null
+                ? Gradient(start, end, theme?.ButtonGradientAngle ?? 45)
+                : Solid(DefaultButtonFill);
 
             foreach (string key in new[]
             {
@@ -341,14 +406,67 @@ namespace Bloxstrap.Utility
             return brush;
         }
 
-        private static LinearGradientBrush Gradient(Color start, Color end)
+        private static LinearGradientBrush Gradient(Color start, Color end, double angle)
         {
-            var brush = new LinearGradientBrush(start, end, new Point(0, 0), new Point(1, 1))
+            double radians = Math.Clamp(angle, 0, 360) * Math.PI / 180.0;
+            double dx = Math.Cos(radians) * 0.5;
+            double dy = Math.Sin(radians) * 0.5;
+            var brush = new LinearGradientBrush(
+                start, end,
+                new Point(0.5 - dx, 0.5 - dy),
+                new Point(0.5 + dx, 0.5 + dy))
             {
                 ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
             };
             brush.Freeze();
             return brush;
+        }
+
+        /// <summary>Very subtle tiled RGB noise dithers out visible 8-bit gradient steps.</summary>
+        private static ImageBrush CreateGradientDither()
+        {
+            const int size = 96;
+            var pixels = new byte[size * size * 4];
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte shade = (byte)Random.Shared.Next(256);
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = shade;
+                pixels[i + 3] = 10;
+            }
+
+            BitmapSource bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+            bitmap.Freeze();
+            var brush = new ImageBrush(bitmap)
+            {
+                TileMode = TileMode.Tile,
+                Stretch = Stretch.Fill,
+                Viewbox = new Rect(0, 0, 1, 1),
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewport = new Rect(0, 0, 0.07, 0.12),
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox
+            };
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Brush DitherGradient(LinearGradientBrush gradient, double opacity)
+        {
+            var drawing = new DrawingGroup();
+            var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
+            drawing.Children.Add(new GeometryDrawing(gradient, null, area));
+            drawing.Children.Add(new GeometryDrawing(GradientDither, null, area));
+
+            var result = new DrawingBrush(drawing)
+            {
+                Stretch = Stretch.Fill,
+                Viewbox = new Rect(0, 0, 1, 1),
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewport = new Rect(0, 0, 1, 1),
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                Opacity = Math.Clamp(opacity, 0, 1)
+            };
+            result.Freeze();
+            return result;
         }
 
         private static Color Blend(Color a, Color b, double amount) => Color.FromRgb(
@@ -579,19 +697,9 @@ namespace Bloxstrap.Utility
                 Color first = start ?? end!.Value;
                 Color last = end ?? start!.Value;
                 double angle = Math.Clamp(theme?.BackgroundGradientAngle ?? 45, 0, 360);
-                double radians = angle * Math.PI / 180.0;
-                double dx = Math.Cos(radians) * 0.5;
-                double dy = Math.Sin(radians) * 0.5;
-                var gradient = new LinearGradientBrush(
-                    first,
-                    last,
-                    new Point(0.5 - dx, 0.5 - dy),
-                    new Point(0.5 + dx, 0.5 + dy))
-                {
-                    Opacity = Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1),
-                    ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
-                };
-                _backgroundBrush = gradient;
+                _backgroundBrush = DitherGradient(
+                    Gradient(first, last, angle),
+                    Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1));
             }
 
             RefreshWindows(restyle: false);
@@ -697,7 +805,11 @@ namespace Bloxstrap.Utility
             App.Settings.Prop.Themes[index].Name = newName;
 
             if (App.Settings.Prop.ActiveThemeName?.Equals(oldName, StringComparison.OrdinalIgnoreCase) == true)
+            {
                 App.Settings.Prop.ActiveThemeName = newName;
+                if (Active is not null && Active.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase))
+                    Active.Name = newName;
+            }
 
             App.Settings.Save();
             return true;
@@ -803,6 +915,8 @@ namespace Bloxstrap.Utility
             if (IsPreset(theme.Name)) theme.Name += " (imported)";
 
             theme.BackgroundOpacity = Math.Clamp(theme.BackgroundOpacity, 0, 1);
+            theme.ButtonGradientAngle = Math.Clamp(theme.ButtonGradientAngle, 0, 360);
+            theme.BackgroundGradientAngle = Math.Clamp(theme.BackgroundGradientAngle, 0, 360);
             theme.BackgroundFocusX = Math.Clamp(theme.BackgroundFocusX, 0, 1);
             theme.BackgroundFocusY = Math.Clamp(theme.BackgroundFocusY, 0, 1);
 

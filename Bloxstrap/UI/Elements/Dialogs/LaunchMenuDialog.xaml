@@ -86,7 +86,7 @@
                     <Slider x:Name="MusicVolumeSlider" Grid.Column="3" Width="96" VerticalAlignment="Center"
                                Minimum="0" Maximum="100" TabIndex="6"
                                ToolTip="Music volume" AutomationProperties.Name="Music volume"
-                               ValueChanged="MusicVolume_Changed" />
+                               ValueChanged="MusicVolume_Changed" IsMoveToPointEnabled="True" />
                 </Grid>
             </StackPanel>
         </Grid>

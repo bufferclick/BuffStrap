@@ -26,6 +26,7 @@ namespace Bloxstrap.UI.Elements.Controls
         private bool _draggingHue;
         private bool _updating;
         private DateTime _lastEmit = DateTime.MinValue;
+        private double _paintedHue = Double.NaN;
 
         public ColorPicker()
         {
@@ -88,7 +89,7 @@ namespace Bloxstrap.UI.Elements.Controls
             // Dragging fires dozens of times a second; the app only needs a few of
             // those to look live, and the rest just cost frames.
             var now = DateTime.UtcNow;
-            if ((_draggingSpectrum || _draggingHue) && (now - _lastEmit).TotalMilliseconds < 60)
+            if ((_draggingSpectrum || _draggingHue) && (now - _lastEmit).TotalMilliseconds < 30)
                 return;
 
             Emit();
@@ -106,8 +107,17 @@ namespace Bloxstrap.UI.Elements.Controls
             _hue = HueFromColor(colour);
             (_saturation, _brightness) = SaturationAndBrightness(colour);
 
-            HueLayer.Background = new SolidColorBrush(ColorFromHsv(_hue, 1, 1));
-            Preview.Background = new SolidColorBrush(colour);
+            if (Double.IsNaN(_paintedHue) || Math.Abs(_paintedHue - _hue) > 0.01)
+            {
+                var hueBrush = new SolidColorBrush(ColorFromHsv(_hue, 1, 1));
+                hueBrush.Freeze();
+                HueLayer.Background = hueBrush;
+                _paintedHue = _hue;
+            }
+
+            var previewBrush = new SolidColorBrush(colour);
+            previewBrush.Freeze();
+            Preview.Background = previewBrush;
 
             if (!HexBox.IsFocused)
                 HexBox.Text = $"#{colour.R:X2}{colour.G:X2}{colour.B:X2}";

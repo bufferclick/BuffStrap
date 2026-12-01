@@ -18,49 +18,56 @@ namespace Bloxstrap.Utility
             string running = Path.GetFullPath(Paths.Process);
             int removed = 0;
 
-            foreach (string entry in Directory.EnumerateFileSystemEntries(root))
-            {
-                string full = Path.GetFullPath(entry);
+            foreach (string entry in Directory.EnumerateFileSystemEntries(root).ToList())
+                ClearEntry(Path.GetFullPath(entry), running, ref removed);
 
-                // Never delete the copy of BuffStrap that is running, or the folder
-                // containing it when the app was copied there by hand.
-                if (full.Equals(running, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (running.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                try
-                {
-                    if (Directory.Exists(full))
-                    {
-                        ClearAttributes(full);
-                        Directory.Delete(full, true);
-                    }
-                    else
-                    {
-                        File.SetAttributes(full, FileAttributes.Normal);
-                        File.Delete(full);
-                    }
-
-                    removed++;
-                }
-                catch (Exception ex)
-                {
-                    // A file still held open by another BuffStrap window stays behind;
-                    // the folder is cleaned on the next reset.
-                    App.Logger?.WriteLine("FactoryReset::Clear", $"Could not remove {Path.GetFileName(full)}: {ex.GetType().Name}");
-                }
-            }
 
             return removed;
+        }
+
+        private static void ClearEntry(string path, string running, ref int removed)
+        {
+            try
+            {
+                if (path.Equals(running, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (Directory.Exists(path))
+                {
+                    // If the running executable lives inside this data directory,
+                    // preserve only its ancestor folders and keep clearing siblings.
+                    if (running.StartsWith(path + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (string child in Directory.EnumerateFileSystemEntries(path).ToList())
+                            ClearEntry(Path.GetFullPath(child), running, ref removed);
+                        return;
+                    }
+
+                    ClearAttributes(path);
+                    Directory.Delete(path, true);
+                    removed++;
+                    return;
+                }
+
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+                removed++;
+            }
+            catch (Exception ex)
+            {
+                // Report what stayed behind so a factory reset is never silently
+                // presented as complete when a file is still locked or protected.
+                App.Logger?.WriteLine("FactoryReset::Clear", $"Could not remove {Path.GetFileName(path)}: {ex.GetType().Name}");
+            }
         }
 
         private static void ClearAttributes(string directory)
         {
             try
             {
-                foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-                    File.SetAttributes(file, FileAttributes.Normal);
+                foreach (string entry in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(entry, FileAttributes.Normal);
+                File.SetAttributes(directory, FileAttributes.Normal);
             }
             catch (Exception) { }
         }

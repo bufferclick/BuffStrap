@@ -178,6 +178,10 @@ namespace Bloxstrap.Utility
                 return;
             }
 
+            // Play is an explicit user action (EnsureStart returns while a theme
+            // soundtrack is active), so the playlist takes control immediately.
+            ThemeManager.StopThemeSong();
+
             if (_index < 0 || _index >= playlist.Count)
                 _index = 0;
 

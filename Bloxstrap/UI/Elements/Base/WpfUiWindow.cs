@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.ComponentModel;
 
 using Windows.Win32.Foundation;
 using Windows.Win32;
@@ -29,6 +30,12 @@ namespace Bloxstrap.UI.Elements.Base
         private Grid? _themeBackgroundRoot;
         private Image? _themeBackgroundImage;
         private string? _themeBackgroundPath;
+        private int _layoutPixelWidth;
+        private int _layoutPixelHeight;
+        private double _layoutRootWidth = -1;
+        private double _layoutRootHeight = -1;
+        private double _layoutFocusX = -1;
+        private double _layoutFocusY = -1;
         private readonly DispatcherTimer _backgroundLayoutTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
@@ -121,6 +128,10 @@ namespace Bloxstrap.UI.Elements.Base
             if (Content is not Grid root)
                 return;
 
+            // The image may intentionally overdraw its Grid while cover-cropped;
+            // clip it to the live window bounds so resizing never paints past them.
+            root.ClipToBounds = true;
+
             if (!ReferenceEquals(root, _themeBackgroundRoot))
             {
                 if (_themeBackgroundRoot is not null && _themeBackgroundImage is not null)
@@ -171,6 +182,8 @@ namespace Bloxstrap.UI.Elements.Base
 
                 _themeBackgroundImage = image;
                 _themeBackgroundPath = imagePath;
+                DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image))?
+                    .AddValueChanged(image, (_, _) => UpdateBackgroundImageLayout());
 
                 try
                 {
@@ -210,6 +223,7 @@ namespace Bloxstrap.UI.Elements.Base
                 // the WPF dispatcher for large artwork. Use the fast scaler while
                 // resizing and do the precise crop once the user pauses.
                 RenderOptions.SetBitmapScalingMode(_themeBackgroundImage, BitmapScalingMode.LowQuality);
+                UpdateBackgroundImageLayout();
                 _backgroundLayoutTimer.Stop();
                 _backgroundLayoutTimer.Start();
             }
@@ -230,15 +244,26 @@ namespace Bloxstrap.UI.Elements.Base
             var active = Bloxstrap.Utility.ThemeManager.Active;
             double focusX = Math.Clamp(active?.BackgroundFocusX ?? 0.5, 0, 1);
             double focusY = Math.Clamp(active?.BackgroundFocusY ?? 0.5, 0, 1);
+            if (_layoutPixelWidth == bitmap.PixelWidth && _layoutPixelHeight == bitmap.PixelHeight
+                && Math.Abs(_layoutRootWidth - rootWidth) < 0.1 && Math.Abs(_layoutRootHeight - rootHeight) < 0.1
+                && Math.Abs(_layoutFocusX - focusX) < 0.0001 && Math.Abs(_layoutFocusY - focusY) < 0.0001)
+                return;
+
+            _layoutPixelWidth = bitmap.PixelWidth;
+            _layoutPixelHeight = bitmap.PixelHeight;
+            _layoutRootWidth = rootWidth;
+            _layoutRootHeight = rootHeight;
+            _layoutFocusX = focusX;
+            _layoutFocusY = focusY;
 
             _themeBackgroundImage.Stretch = Stretch.Fill;
             _themeBackgroundImage.HorizontalAlignment = HorizontalAlignment.Left;
             _themeBackgroundImage.VerticalAlignment = VerticalAlignment.Top;
             _themeBackgroundImage.Width = width;
             _themeBackgroundImage.Height = height;
-            _themeBackgroundImage.RenderTransform = new TranslateTransform(
-                -(width - rootWidth) * focusX,
-                -(height - rootHeight) * focusY);
+            double translateX = Math.Clamp(rootWidth / 2 - width * focusX, rootWidth - width, 0);
+            double translateY = Math.Clamp(rootHeight / 2 - height * focusY, rootHeight - height, 0);
+            _themeBackgroundImage.RenderTransform = new TranslateTransform(translateX, translateY);
         }
 
         protected override void OnSourceInitialized(EventArgs e)

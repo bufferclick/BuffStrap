@@ -15,6 +15,7 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Two colours for a button gradient; both empty means a flat accent.</summary>
         public string? ButtonStartColor { get; set; }
         public string? ButtonEndColor { get; set; }
+        public double ButtonGradientAngle { get; set; } = 45;
 
         /// <summary>Background of settings panels and dialogs.</summary>
         public string? PanelColor { get; set; }

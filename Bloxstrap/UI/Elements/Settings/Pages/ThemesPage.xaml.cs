@@ -3,7 +3,9 @@ using Bloxstrap.Utility;
 using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MediaFont = System.Windows.Media.FontFamily;
 
@@ -47,12 +49,14 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
-        private LauncherTheme _draft = new();
+        private LauncherTheme _draft = ThemeManager.Find(App.Settings.Prop.ActiveThemeName)?.Clone() ?? ThemeManager.Default.Clone();
         private List<FontChoice> _fonts = new();
         private ColourTarget _colourTarget = ColourTarget.Accent;
         private bool _loading;
         private bool _built;
         private bool _isPreset;
+        private bool _focusDragging;
+        private string? _focusPreviewPath;
 
         /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
         private string? _savedName;
@@ -88,6 +92,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             ThemeList.ItemsSource = entries;
             CountText.Text = $"{ThemeManager.Saved.Count} of 15 of your own themes";
 
+            // Always reopen on the persisted active theme rather than a transient
+            // editor draft or the LauncherTheme model's "New theme" default.
+            var activeTheme = ThemeManager.Find(App.Settings.Prop.ActiveThemeName);
+            if (activeTheme is not null)
+                _draft = activeTheme.Clone();
+            else if (!_built)
+                _draft = ThemeManager.Default.Clone();
+
+            _isPreset = ThemeManager.IsPreset(_draft.Name);
+            _savedName = _isPreset ? null : _draft.Name;
             ThemeList.SelectedItem = entries.FirstOrDefault(x => x.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase));
 
             _loading = false;
@@ -120,18 +134,21 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _loading = true;
 
             NameBox.Text = _draft.Name;
+            NameBox.IsEnabled = !_isPreset;
 
             var accent = ParseColour(_draft.AccentColor);
             AccentSwatch.Background = new SolidColorBrush(accent);
             AccentText.Text = _draft.AccentColor.ToUpperInvariant();
 
-            var start = ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor);
-            var end = ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor);
+            var start = ParseColour(_draft.ButtonStartColor ?? "#A34D54");
+            var end = ParseColour(_draft.ButtonEndColor ?? _draft.ButtonStartColor ?? "#A34D54");
             GradientStartSwatch.Background = new SolidColorBrush(start);
             GradientEndSwatch.Background = new SolidColorBrush(end);
             GradientText.Text = _draft.ButtonStartColor is null
-                ? "Flat accent"
-                : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {(end).ToString()[3..]}";
+                ? "Standard flat button fill"
+                : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {_draft.ButtonEndColor ?? _draft.ButtonStartColor}";
+            ButtonAngleSlider.Value = Math.Clamp(_draft.ButtonGradientAngle, 0, 360);
+            ButtonAngleText.Text = $"{(int)Math.Round(_draft.ButtonGradientAngle)}°";
 
             var panel = ParseColour(_draft.PanelColor ?? "#202020");
             PanelSwatch.Background = new SolidColorBrush(panel);
@@ -147,13 +164,24 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             BackgroundAngleSlider.Value = Math.Clamp(_draft.BackgroundGradientAngle, 0, 360);
             BackgroundAngleText.Text = $"{(int)Math.Round(_draft.BackgroundGradientAngle)}°";
-            FocusXSlider.Value = Math.Clamp(_draft.BackgroundFocusX, 0, 1);
-            FocusYSlider.Value = Math.Clamp(_draft.BackgroundFocusY, 0, 1);
-
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
+            if (_draft.BackgroundImage is null)
+            {
+                _focusPreviewPath = null;
+                ImageFocusPreview.Source = null;
+                ImageFocusPreview.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                ImageFocusPreview.Visibility = Visibility.Visible;
+                if (!String.Equals(_focusPreviewPath, _draft.BackgroundImage, StringComparison.OrdinalIgnoreCase))
+                    ImageFocusPreview.Source = null;
+                LoadImageFocusPreview(_draft.BackgroundImage);
+            }
+            PositionFocusMarker();
             ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : Path.GetFileName(_draft.ThemeSongPath);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
             FontText.Text = _draft.FontPath is not null
@@ -204,6 +232,13 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (desired.Length > 60)
                 desired = desired[..60];
 
+            if (desired.Length == 0)
+            {
+                NameHint.Text = "Theme names cannot be empty.";
+                NameHint.Visibility = Visibility.Visible;
+                return;
+            }
+
             if (!desired.Equals(_savedName, StringComparison.Ordinal))
             {
                 if (!ThemeManager.Rename(ThemeManager.Find(_savedName) ?? _draft, desired))
@@ -220,6 +255,19 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _draft.Name = _savedName!;
             ThemeManager.Store(_draft.Clone());
+            if (!String.Equals(NameBox.Text.Trim(), _savedName, StringComparison.Ordinal))
+                NameBox.Text = _savedName!;
+            NameHint.Visibility = Visibility.Collapsed;
+            RefreshAll();
+        }
+
+        private void NameBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!_loading && !_isPreset)
+            {
+                _saveTimer.Stop();
+                Persist();
+            }
         }
 
         private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -257,15 +305,109 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             QueueSave();
         }
 
-        private void BackgroundFocus_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        private void ButtonAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            // XAML initializes the sliders before both named controls exist.
-            if (_loading || FocusXSlider is null || FocusYSlider is null) return;
+            if (_loading || ButtonAngleText is null) return;
+            _draft.ButtonGradientAngle = e.NewValue;
+            ButtonAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
+            ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
+        }
 
-            _draft.BackgroundFocusX = FocusXSlider.Value;
-            _draft.BackgroundFocusY = FocusYSlider.Value;
+        private void ImageFocusCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _focusDragging = true;
+            ImageFocusCanvas.CaptureMouse();
+            SetImageFocus(e.GetPosition(ImageFocusCanvas));
+            e.Handled = true;
+        }
+
+        private void ImageFocusCanvas_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_focusDragging && e.LeftButton == MouseButtonState.Pressed)
+                SetImageFocus(e.GetPosition(ImageFocusCanvas));
+        }
+
+        private void ImageFocusCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_focusDragging) return;
+            SetImageFocus(e.GetPosition(ImageFocusCanvas));
+            _focusDragging = false;
+            ImageFocusCanvas.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void SetImageFocus(Point point)
+        {
+            if (ImageFocusCanvas.ActualWidth <= 0 || ImageFocusCanvas.ActualHeight <= 0) return;
+
+            double canvasWidth = ImageFocusCanvas.ActualWidth;
+            double canvasHeight = ImageFocusCanvas.ActualHeight;
+            double imageAspect = ImageFocusPreview.Source is BitmapSource bitmap && bitmap.PixelHeight > 0
+                ? (double)bitmap.PixelWidth / bitmap.PixelHeight
+                : canvasWidth / canvasHeight;
+            double renderedWidth = Math.Max(canvasWidth, canvasHeight * imageAspect);
+            double renderedHeight = Math.Max(canvasHeight, canvasWidth / imageAspect);
+            double cropX = (renderedWidth - canvasWidth) / 2;
+            double cropY = (renderedHeight - canvasHeight) / 2;
+            _draft.BackgroundFocusX = Math.Clamp((point.X + cropX) / renderedWidth, 0, 1);
+            _draft.BackgroundFocusY = Math.Clamp((point.Y + cropY) / renderedHeight, 0, 1);
+            PositionFocusMarker();
             ThemeManager.RefreshBackgroundPosition(_draft);
             QueueSave();
+        }
+
+        private void PositionFocusMarker()
+        {
+            if (ImageFocusCanvas is null || ImageFocusMarker is null) return;
+            double canvasWidth = ImageFocusCanvas.ActualWidth;
+            double canvasHeight = ImageFocusCanvas.ActualHeight;
+            double imageAspect = ImageFocusPreview?.Source is BitmapSource bitmap && bitmap.PixelHeight > 0
+                ? (double)bitmap.PixelWidth / bitmap.PixelHeight
+                : canvasWidth / Math.Max(canvasHeight, 1);
+            double renderedWidth = Math.Max(canvasWidth, canvasHeight * imageAspect);
+            double renderedHeight = Math.Max(canvasHeight, canvasWidth / imageAspect);
+            double markerX = _draft.BackgroundFocusX * renderedWidth - (renderedWidth - canvasWidth) / 2;
+            double markerY = _draft.BackgroundFocusY * renderedHeight - (renderedHeight - canvasHeight) / 2;
+            Canvas.SetLeft(ImageFocusMarker, markerX - ImageFocusMarker.Width / 2);
+            Canvas.SetTop(ImageFocusMarker, markerY - ImageFocusMarker.Height / 2);
+            Canvas.SetLeft(ImageFocusDot, markerX - ImageFocusDot.Width / 2);
+            Canvas.SetTop(ImageFocusDot, markerY - ImageFocusDot.Height / 2);
+        }
+
+        private void LoadImageFocusPreview(string? path)
+        {
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path) || path == _focusPreviewPath) return;
+            _focusPreviewPath = path;
+
+            // Decode just the preview frame off the dispatcher. GIFs are shown as a
+            // still preview here; the window keeps using the animated renderer.
+            var worker = new Thread(() =>
+            {
+                try
+                {
+                    var decoder = BitmapDecoder.Create(new Uri(path, UriKind.Absolute),
+                        BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnDemand);
+                    if (decoder.Frames.Count == 0) return;
+                    BitmapSource frame = decoder.Frames[0];
+                    if (frame.CanFreeze) frame.Freeze();
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (String.Equals(_draft.BackgroundImage, path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            ImageFocusPreview.Source = frame;
+                            ImageFocusPreview.Visibility = Visibility.Visible;
+                            PositionFocusMarker();
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine("ThemesPage::LoadImageFocusPreview", ex.Message);
+                }
+            }) { IsBackground = true, Name = "Theme image preview" };
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
         }
 
         private void New_Click(object sender, RoutedEventArgs e)
@@ -318,8 +460,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             Picker.SelectedColor = target switch
             {
-                ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor),
-                ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor),
+                ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? "#A34D54"),
+                ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.ButtonStartColor ?? "#A34D54"),
                 ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
                 ColourTarget.BackgroundStart => ParseColour(_draft.BackgroundStartColor ?? _draft.BackgroundEndColor ?? "#202020"),
                 ColourTarget.BackgroundEnd => ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020"),
@@ -609,6 +751,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _isPreset = false;
             _savedName = _draft.Name;
+            ThemeManager.Apply(_draft);
 
             RefreshAll();
         }
