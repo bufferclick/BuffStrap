@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -31,7 +31,7 @@ namespace Bloxstrap.UI.Elements.Base
 
         // F11 fullscreen bookkeeping: the state the window returns to.
         private bool _isFullscreen;
-        private WindowState _stateBeforeFullscreen = WindowState.Normal;
+        private System.Windows.WindowState _stateBeforeFullscreen = System.Windows.WindowState.Normal;
         private ResizeMode _resizeModeBeforeFullscreen = ResizeMode.CanResize;
 
         public WpfUiWindow()
@@ -212,14 +212,14 @@ namespace Bloxstrap.UI.Elements.Base
             }
 
             _isFullscreen = true;
-            _stateBeforeFullscreen = WindowState;
+            _stateBeforeFullscreen = this.WindowState;
             _resizeModeBeforeFullscreen = ResizeMode;
 
             // A NoResize window (the launch menu) must still be able to grow.
             if (ResizeMode == ResizeMode.NoResize)
                 ResizeMode = ResizeMode.CanResize;
 
-            WindowState = WindowState.Maximized;
+            WindowState = System.Windows.WindowState.Maximized;
         }
 
         #endregion

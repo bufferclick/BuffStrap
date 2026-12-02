@@ -1,4 +1,4 @@
-using Bloxstrap.Models.Persistable;
+﻿using Bloxstrap.Models.Persistable;
 using Bloxstrap.Utility;
 using Microsoft.Win32;
 using System.Windows;
@@ -329,8 +329,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             if (_imageEditor is not null)
             {
-                if (_imageEditor.WindowState == WindowState.Minimized)
-                    _imageEditor.WindowState = WindowState.Normal;
+                if (_imageEditor.WindowState == System.Windows.WindowState.Minimized)
+                    _imageEditor.WindowState = System.Windows.WindowState.Normal;
                 _imageEditor.Activate();
                 return;
             }

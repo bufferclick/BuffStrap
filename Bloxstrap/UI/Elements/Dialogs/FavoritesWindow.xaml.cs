@@ -1,4 +1,4 @@
-using BuffStrap.Favorites;
+﻿using BuffStrap.Favorites;
 using System.Windows;
 using System.Windows.Controls;
 using System.ComponentModel;
@@ -237,8 +237,8 @@ namespace Bloxstrap.UI.Elements.Dialogs
             // would disable this window until it closed.
             if (_accountsWindow is not null)
             {
-                if (_accountsWindow.WindowState == WindowState.Minimized)
-                    _accountsWindow.WindowState = WindowState.Normal;
+                if (_accountsWindow.WindowState == System.Windows.WindowState.Minimized)
+                    _accountsWindow.WindowState = System.Windows.WindowState.Normal;
                 _accountsWindow.Activate();
                 return;
             }

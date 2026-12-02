@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
@@ -124,8 +124,8 @@ namespace Bloxstrap.UI.ViewModels.Installer
 
         private static void Activate(Window window)
         {
-            if (window.WindowState == WindowState.Minimized)
-                window.WindowState = WindowState.Normal;
+            if (window.WindowState == System.Windows.WindowState.Minimized)
+                window.WindowState = System.Windows.WindowState.Normal;
 
             window.Activate();
         }
