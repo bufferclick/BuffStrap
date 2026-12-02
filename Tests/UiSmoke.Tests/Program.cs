@@ -140,6 +140,8 @@ internal static class Program
             };
 
             Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
+            Bloxstrap.Utility.ThemeManager.SetBackgroundOpacity(mixed, 0.6);
+            Assert(mixed.BackgroundOpacity == 0.6, "Changing opacity without an image did not update the gradient safely.");
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");
