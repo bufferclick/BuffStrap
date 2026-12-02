@@ -51,7 +51,7 @@ namespace Bloxstrap.Utility
         {
             _themeSongTargetVolume = Math.Clamp(volume, 0, 100) / 100.0;
             if (_themeSongReader is not null && _themeSongFadeTimer?.IsEnabled != true)
-                _themeSongReader.Volume = _themeSongTargetVolume;
+                _themeSongReader.Volume = (float)_themeSongTargetVolume;
         }
 
         /// <summary>Manual playlist playback takes priority over a theme soundtrack.</summary>
@@ -89,7 +89,7 @@ namespace Bloxstrap.Utility
                 }
 
                 double progress = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
-                reader.Volume = initial + (target - initial) * progress;
+                reader.Volume = (float)(initial + (target - initial) * progress);
                 if (progress < 1) return;
 
                 timer.Stop();
