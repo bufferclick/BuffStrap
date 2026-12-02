@@ -12,7 +12,7 @@ using MediaFont = System.Windows.Media.FontFamily;
 namespace Bloxstrap.UI.Elements.Settings.Pages
 {
     /// <summary>
-    /// Theme editor: accent, button gradient, panels, background, icon and font,
+    /// Theme editor: accent, panels, background, icon, font and soundtrack,
     /// with the built-in Default preset, up to 15 saved themes and an encrypted
     /// exchange format.
     ///
@@ -40,8 +40,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private enum ColourTarget
         {
             Accent,
-            GradientStart,
-            GradientEnd,
             Panel,
             BackgroundStart,
             BackgroundEnd
@@ -139,16 +137,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             var accent = ParseColour(_draft.AccentColor);
             AccentSwatch.Background = new SolidColorBrush(accent);
             AccentText.Text = _draft.AccentColor.ToUpperInvariant();
-
-            var start = ParseColour(_draft.ButtonStartColor ?? "#A34D54");
-            var end = ParseColour(_draft.ButtonEndColor ?? _draft.ButtonStartColor ?? "#A34D54");
-            GradientStartSwatch.Background = new SolidColorBrush(start);
-            GradientEndSwatch.Background = new SolidColorBrush(end);
-            GradientText.Text = _draft.ButtonStartColor is null
-                ? "Standard flat button fill"
-                : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {_draft.ButtonEndColor ?? _draft.ButtonStartColor}";
-            ButtonAngleSlider.Value = Math.Clamp(_draft.ButtonGradientAngle, 0, 360);
-            ButtonAngleText.Text = $"{(int)Math.Round(_draft.ButtonGradientAngle)}°";
 
             var panel = ParseColour(_draft.PanelColor ?? "#202020");
             PanelSwatch.Background = new SolidColorBrush(panel);
@@ -258,7 +246,14 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (!String.Equals(NameBox.Text.Trim(), _savedName, StringComparison.Ordinal))
                 NameBox.Text = _savedName!;
             NameHint.Visibility = Visibility.Collapsed;
-            RefreshAll();
+
+            // Update the visible row without rebinding the whole ListBox. Rebinding
+            // during a name edit discarded selection/focus and caused the white flash.
+            if (ThemeList.SelectedItem is ThemeEntry selected)
+            {
+                selected.Name = _savedName!;
+                ThemeList.Items.Refresh();
+            }
         }
 
         private void NameBox_LostFocus(object sender, RoutedEventArgs e)
@@ -301,15 +296,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _draft.BackgroundGradientAngle = e.NewValue;
             BackgroundAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
-            ThemeManager.PreviewBrushes(_draft);
-            QueueSave();
-        }
-
-        private void ButtonAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (_loading || ButtonAngleText is null) return;
-            _draft.ButtonGradientAngle = e.NewValue;
-            ButtonAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
             ThemeManager.PreviewBrushes(_draft);
             QueueSave();
         }
@@ -387,9 +373,14 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 try
                 {
                     var decoder = BitmapDecoder.Create(new Uri(path, UriKind.Absolute),
-                        BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnDemand);
+                        BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnLoad);
                     if (decoder.Frames.Count == 0) return;
                     BitmapSource frame = decoder.Frames[0];
+                    if (frame.PixelWidth > 960)
+                    {
+                        double ratio = 960.0 / frame.PixelWidth;
+                        frame = new TransformedBitmap(frame, new ScaleTransform(ratio, ratio));
+                    }
                     if (frame.CanFreeze) frame.Freeze();
                     Dispatcher.BeginInvoke(() =>
                     {
@@ -448,8 +439,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         // ---------------------------------------------------------- colours
 
         private void Accent_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Accent);
-        private void GradientStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientStart);
-        private void GradientEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientEnd);
         private void Panel_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Panel);
         private void BackgroundStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundStart);
         private void BackgroundEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundEnd);
@@ -460,8 +449,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             Picker.SelectedColor = target switch
             {
-                ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? "#A34D54"),
-                ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.ButtonStartColor ?? "#A34D54"),
                 ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
                 ColourTarget.BackgroundStart => ParseColour(_draft.BackgroundStartColor ?? _draft.BackgroundEndColor ?? "#202020"),
                 ColourTarget.BackgroundEnd => ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020"),
@@ -481,16 +468,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             switch (_colourTarget)
             {
-                case ColourTarget.GradientStart:
-                    _draft.ButtonStartColor = hex;
-                    GradientStartSwatch.Background = new SolidColorBrush(colour);
-                    break;
-
-                case ColourTarget.GradientEnd:
-                    _draft.ButtonEndColor = hex;
-                    GradientEndSwatch.Background = new SolidColorBrush(colour);
-                    break;
-
                 case ColourTarget.Panel:
                     _draft.PanelColor = hex;
                     PanelSwatch.Background = new SolidColorBrush(colour);
@@ -529,15 +506,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _saveTimer.Stop();
             _saveTimer.Start();
-        }
-
-        private void GradientClear_Click(object sender, RoutedEventArgs e)
-        {
-            _draft.ButtonStartColor = null;
-            _draft.ButtonEndColor = null;
-            ThemeManager.ApplySilently(_draft);
-            QueueSave();
-            UpdateFields();
         }
 
         private void PanelClear_Click(object sender, RoutedEventArgs e)
@@ -615,8 +583,23 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 _draft.ThemeSongPath = destination;
                 _draft.ThemeSongExtension = extension;
                 ThemeSongText.Text = Path.GetFileName(destination);
+                // Persist the portable local asset immediately; don't depend on the
+                // editor debounce timer before the user closes BuffStrap.
+                if (_savedName is null)
+                {
+                    _draft.Name = NextName();
+                    _savedName = _draft.Name;
+                    if (!ThemeManager.Store(_draft.Clone()))
+                        throw new InvalidOperationException("You already have 15 themes. Delete one before adding a song.");
+                    _isPreset = false;
+                }
+                else
+                {
+                    ThemeManager.Store(_draft.Clone());
+                }
                 ThemeManager.Apply(_draft);
-                QueueSave();
+                App.Settings.Save();
+                RefreshAll();
             }
             catch (Exception ex)
             {
@@ -629,7 +612,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.ThemeSongPath = null;
             _draft.ThemeSongExtension = null;
             ThemeSongText.Text = "None";
+            ThemeManager.Store(_draft.Clone());
             ThemeManager.Apply(_draft);
+            App.Settings.Save();
             QueueSave();
         }
 

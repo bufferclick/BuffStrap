@@ -127,13 +127,40 @@ namespace Bloxstrap
             Terminate();
         }
 
+        private static ErrorCode? _deferredExitCode;
+        public static bool HasDeferredExit => _deferredExitCode.HasValue;
+
         public static void Terminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)
         {
+            // Termination is sometimes requested by a worker continuation. Serialize
+            // the keep-alive decision with the window's Closed event on the UI thread.
+            if (!Current.Dispatcher.CheckAccess() && Utility.MusicPlayer.DetachedWindowOpen)
+            {
+                Current.Dispatcher.BeginInvoke(new Action(() => Terminate(exitCode)));
+                return;
+            }
+
+            if (Utility.MusicPlayer.DetachedWindowOpen)
+            {
+                _deferredExitCode = exitCode;
+                Utility.MusicPlayer.ExitAfterDetachedWindowCloses = true;
+                Logger.WriteLine("App::Terminate", "Keeping BuffStrap alive while the music player window is open");
+                return;
+            }
+
             int exitCodeNum = (int)exitCode;
-
             Logger.WriteLine("App::Terminate", $"Terminating with exit code {exitCodeNum} ({exitCode})");
-
             Environment.Exit(exitCodeNum);
+        }
+
+        public static void CompleteDeferredExit()
+        {
+            if (_deferredExitCode is not ErrorCode exitCode)
+                return;
+
+            _deferredExitCode = null;
+            Utility.MusicPlayer.ExitAfterDetachedWindowCloses = false;
+            Terminate(exitCode);
         }
 
         public static void SoftTerminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)

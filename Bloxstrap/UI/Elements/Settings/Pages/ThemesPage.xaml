@@ -71,7 +71,7 @@
                                        Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
                             <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                            <TextBlock Text="Selection highlights and focus indicators. This does not set your button fill."
+                            <TextBlock Text="Controls selection highlights, focus rings and other accent details."
                                        FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the accent colour"
@@ -83,32 +83,6 @@
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
 
-                            <TextBlock Text="BUTTON FILL GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                            <TextBlock Text="Independent from the accent. Set two colours and an angle, or clear for the standard flat fill."
-                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                            <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
-                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Button gradient start"
-                                        Click="GradientStart_Click" AutomationProperties.Name="Button gradient start colour">
-                                    <Border x:Name="GradientStartSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
-                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                                </Button>
-                                <TextBlock Text="to" Margin="8,0" VerticalAlignment="Center" FontSize="12" />
-                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Button gradient end"
-                                        Click="GradientEnd_Click" AutomationProperties.Name="Button gradient end colour">
-                                    <Border x:Name="GradientEndSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
-                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
-                                </Button>
-                                <ui:Button Content="Clear" Margin="10,0,0,0" Click="GradientClear_Click" />
-                            </WrapPanel>
-                            <TextBlock x:Name="GradientText" Margin="0,5,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="Angle" Width="44" VerticalAlignment="Center" FontSize="12" />
-                                <Slider x:Name="ButtonAngleSlider" Width="180" Minimum="0" Maximum="360" TickFrequency="15"
-                                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="ButtonAngle_Changed"
-                                        AutomationProperties.Name="Button gradient angle" />
-                                <TextBlock x:Name="ButtonAngleText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
 

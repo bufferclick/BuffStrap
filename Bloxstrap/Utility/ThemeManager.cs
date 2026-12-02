@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using NAudio.Wave;
 using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.Utility
@@ -27,7 +28,6 @@ namespace Bloxstrap.Utility
         private static readonly byte[] Salt = Encoding.UTF8.GetBytes("BuffStrap theme vault v1");
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
-        private static readonly Color DefaultButtonFill = Color.FromRgb(0xA3, 0x4D, 0x54);
         private static readonly ImageBrush GradientDither = CreateGradientDither();
 
         private static Brush? _backgroundBrush;
@@ -36,19 +36,22 @@ namespace Bloxstrap.Utility
         private static int _backgroundToken;
         private static string? _appliedFontKey;
         private static string? _appliedIconKey;
-        private static MediaPlayer? _themeSongPlayer;
+        private static IWavePlayer? _themeSongOutput;
+        private static AudioFileReader? _themeSongReader;
+        private static LoopingAudioReader? _themeSongLoopReader;
         private static string? _themeSongPath;
         private static DispatcherTimer? _themeSongFadeTimer;
         private static DispatcherTimer? _themeSongLoopTimer;
         private static double _themeSongTargetVolume;
+        private static bool _themeSongFadingOut;
 
-        public static bool IsThemeSongPlaying => _themeSongPlayer is not null && _themeSongPath is not null;
+        public static bool IsThemeSongPlaying => _themeSongOutput is not null && _themeSongPath is not null;
 
         public static void SetThemeSongVolume(int volume)
         {
             _themeSongTargetVolume = Math.Clamp(volume, 0, 100) / 100.0;
-            if (_themeSongPlayer is not null && _themeSongFadeTimer?.IsEnabled != true)
-                _themeSongPlayer.Volume = _themeSongTargetVolume;
+            if (_themeSongReader is not null && _themeSongFadeTimer?.IsEnabled != true)
+                _themeSongReader.Volume = _themeSongTargetVolume;
         }
 
         /// <summary>Manual playlist playback takes priority over a theme soundtrack.</summary>
@@ -58,30 +61,35 @@ namespace Bloxstrap.Utility
             _themeSongLoopTimer?.Stop();
             _themeSongFadeTimer = null;
             _themeSongLoopTimer = null;
-            _themeSongPlayer?.Close();
-            _themeSongPlayer = null;
+            try { _themeSongOutput?.Stop(); } catch (Exception) { }
+            _themeSongOutput?.Dispose();
+            _themeSongReader?.Dispose();
+            _themeSongOutput = null;
+            _themeSongReader = null;
+            _themeSongLoopReader = null;
             _themeSongPath = null;
+            _themeSongFadingOut = false;
         }
 
         private static void FadeThemeSong(double target, TimeSpan duration, Action? completed = null)
         {
-            var player = _themeSongPlayer;
-            if (player is null) return;
+            var reader = _themeSongReader;
+            if (reader is null) return;
 
             _themeSongFadeTimer?.Stop();
-            double initial = player.Volume;
+            double initial = reader.Volume;
             DateTime started = DateTime.UtcNow;
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
             timer.Tick += (_, _) =>
             {
-                if (!ReferenceEquals(_themeSongPlayer, player))
+                if (!ReferenceEquals(_themeSongReader, reader))
                 {
                     timer.Stop();
                     return;
                 }
 
                 double progress = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
-                player.Volume = initial + (target - initial) * progress;
+                reader.Volume = initial + (target - initial) * progress;
                 if (progress < 1) return;
 
                 timer.Stop();
@@ -102,7 +110,7 @@ namespace Bloxstrap.Utility
             }
 
             if (String.Equals(path, _themeSongPath, StringComparison.OrdinalIgnoreCase)
-                && _themeSongPlayer is not null)
+                && _themeSongOutput is not null)
                 return;
 
             StopThemeSong();
@@ -111,49 +119,41 @@ namespace Bloxstrap.Utility
 
             try
             {
-                var player = new MediaPlayer { Volume = 0 };
-                _themeSongTargetVolume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1);
-                player.MediaOpened += (_, _) =>
-                {
-                    if (!ReferenceEquals(_themeSongPlayer, player)) return;
-                    player.Play();
-                    FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
-                    _themeSongLoopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
-                    _themeSongLoopTimer.Tick += (_, _) =>
-                    {
-                        if (!ReferenceEquals(_themeSongPlayer, player) || player.NaturalDuration.HasTimeSpan == false) return;
-                        var duration = player.NaturalDuration.TimeSpan;
-                        if (duration > TimeSpan.FromSeconds(2) && player.Position >= duration - TimeSpan.FromSeconds(2)
-                            && _themeSongFadeTimer?.IsEnabled != true)
-                            FadeThemeSong(0, TimeSpan.FromSeconds(2));
-                    };
-                    _themeSongLoopTimer.Start();
-                };
-                player.MediaEnded += (_, _) =>
-                {
-                    try
-                    {
-                        _themeSongLoopTimer?.Stop();
-                        player.Volume = 0;
-                        player.Position = TimeSpan.Zero;
-                        player.Play();
-                        FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
-                        _themeSongLoopTimer?.Start();
-                    }
-                    catch (Exception ex) { App.Logger.WriteLine("ThemeManager::ThemeSongLoop", ex.Message); }
-                };
-                player.MediaFailed += (_, e) =>
-                {
-                    App.Logger.WriteLine("ThemeManager::ThemeSong", e.ErrorException?.Message ?? "Could not play theme song.");
-                    if (ReferenceEquals(_themeSongPlayer, player)) StopThemeSong();
-                };
-                _themeSongPlayer = player;
+                var reader = new AudioFileReader(path) { Volume = 0 };
+                var loopReader = new LoopingAudioReader(reader);
+                var output = new WaveOutEvent();
+                output.Init(loopReader);
+                _themeSongReader = reader;
+                _themeSongLoopReader = loopReader;
+                _themeSongOutput = output;
                 _themeSongPath = path;
-                player.Open(new Uri(path, UriKind.Absolute));
+                _themeSongTargetVolume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1);
+                output.Play();
+                FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
+
+                _themeSongLoopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+                _themeSongLoopTimer.Tick += (_, _) =>
+                {
+                    if (!ReferenceEquals(_themeSongReader, reader) || _themeSongFadingOut
+                        || reader.TotalTime <= TimeSpan.FromSeconds(4))
+                        return;
+
+                    if (reader.CurrentTime < reader.TotalTime - TimeSpan.FromSeconds(2))
+                        return;
+
+                    _themeSongFadingOut = true;
+                    FadeThemeSong(0, TimeSpan.FromSeconds(2), () =>
+                    {
+                        if (!ReferenceEquals(_themeSongReader, reader)) return;
+                        reader.CurrentTime = TimeSpan.Zero;
+                        FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2), () => _themeSongFadingOut = false);
+                    });
+                };
+                _themeSongLoopTimer.Start();
             }
             catch (Exception ex)
             {
-                App.Logger.WriteLine("ThemeManager::ThemeSong", ex.Message);
+                App.Logger.WriteLine("ThemeManager::ThemeSong", ex.ToString());
                 StopThemeSong();
             }
         }
@@ -165,21 +165,8 @@ namespace Bloxstrap.Utility
         /// <summary>Accent every window is painted with, defaulting to BuffStrap red.</summary>
         public static Color AccentColor { get; private set; } = FallbackAccent;
 
-        /// <summary>The themed window backdrop, with an opaque fallback for reliable hit-testing.</summary>
-        public static Brush WindowBackgroundBrush => _backgroundBrush ?? FallbackWindowBrush;
-
-        private static Brush FallbackWindowBrush
-        {
-            get
-            {
-                Color colour = App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark
-                    ? Color.FromRgb(0x20, 0x20, 0x20)
-                    : Color.FromRgb(0xFA, 0xFA, 0xFA);
-                var brush = new SolidColorBrush(colour);
-                brush.Freeze();
-                return brush;
-            }
-        }
+        /// <summary>Custom backdrop, or transparent to preserve the stock no-background appearance.</summary>
+        public static Brush WindowBackgroundBrush => _backgroundBrush ?? Brushes.Transparent;
         public static string? BackgroundImagePath => _backgroundPath;
         public static BitmapSource? BackgroundImageSource => _backgroundSource;
         public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
@@ -261,20 +248,15 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>Shows an accent colour while the picker is open, without rebuilding anything.</summary>
-        public static void PreviewAccent(Color colour)
-        {
-            SetAccent(colour);
-            PaintAccentBrushes(Active);
-        }
+        public static void PreviewAccent(Color colour) => SetAccent(colour);
 
         /// <summary>
         /// The editor's live path: repaint the shared brushes only. Windows are not
         /// restyled and no image is decoded, which is what keeps the colour picker
         /// smooth instead of lagging behind the cursor.
         ///
-        /// The accent comes from the theme itself, never from whichever swatch is
-        /// being dragged: editing the button gradient must not quietly rewrite the
-        /// accent as well.
+        /// The accent is read from the theme itself, independently of whichever
+        /// colour swatch is currently being previewed.
         /// </summary>
         public static void PreviewBrushes(LauncherTheme? theme)
         {
@@ -282,7 +264,7 @@ namespace Bloxstrap.Utility
             SetAccent(ParseColour(theme?.AccentColor) ?? FallbackAccent);
             ApplyBrushes(theme);
 
-            // Keep the preview responsive while either gradient stop is being
+            // Keep the background preview responsive while a gradient stop is
             // adjusted. An image, when selected, always takes precedence.
             if (string.IsNullOrWhiteSpace(theme?.BackgroundImage))
                 ApplyBackgroundGradient(theme);
@@ -303,77 +285,28 @@ namespace Bloxstrap.Utility
             if (theme is not null)
                 theme.BackgroundOpacity = value;
 
-            if (_backgroundBrush is not null)
-                _backgroundBrush.Opacity = value;
-
-            if (_backgroundPath is not null)
+            if (!String.IsNullOrWhiteSpace(theme?.BackgroundImage) && _backgroundPath is not null)
+            {
                 RefreshWindows(restyle: false);
+                return;
+            }
+
+            // Gradient brushes are frozen for safe sharing between windows. Rebuild
+            // rather than mutating a frozen DrawingBrush (which used to crash here).
+            ApplyBackgroundGradient(theme);
         }
 
-        /// <summary>
-        /// Puts the theme's gradient and panel colours into the resource keys WPF-UI
-        /// reads, so buttons and panels follow the theme instead of the stock accent.
-        /// Called after the accent is applied, which would otherwise overwrite them.
-        /// </summary>
+        /// <summary>Applies custom panel colours to the shared WPF resources.</summary>
         public static void ApplyBrushes(LauncherTheme? theme)
         {
             try
             {
-                PaintAccentBrushes(theme);
                 PaintPanelBrush(theme);
             }
             catch (Exception ex)
             {
                 App.Logger.WriteLine("ThemeManager::ApplyBrushes", ex.Message);
             }
-        }
-
-        /// <summary>
-        /// The accent drives the selection colour; the gradient is what fills every
-        /// button. Both go into the brush keys WPF-UI's own styles read, so a theme
-        /// changes the launcher instead of only the editor's preview.
-        /// </summary>
-        private static void PaintAccentBrushes(LauncherTheme? theme)
-        {
-            var resources = Application.Current?.Resources;
-            if (resources is null) return;
-
-            // Keep the focus/selection accent independent of primary button fills.
-            // The flat button fallback is a stable product colour, not AccentColor.
-            Color start = ParseColour(theme?.ButtonStartColor) ?? DefaultButtonFill;
-            Color end = ParseColour(theme?.ButtonEndColor) ?? start;
-
-            Brush fill = theme?.ButtonStartColor is not null || theme?.ButtonEndColor is not null
-                ? Gradient(start, end, theme?.ButtonGradientAngle ?? 45)
-                : Solid(DefaultButtonFill);
-
-            foreach (string key in new[]
-            {
-                "ButtonBackground",
-                "ButtonBackgroundPointerOver",
-                "ButtonBackgroundPressed",
-                "AccentButtonBackground",
-                "AccentButtonBackgroundPointerOver",
-                "AccentButtonBackgroundPressed"
-            })
-            {
-                resources[key] = fill;
-            }
-
-            Brush disabled = Solid(Blend(start, end, 0.5), 0.45);
-            resources["ButtonBackgroundDisabled"] = disabled;
-            resources["AccentButtonBackgroundDisabled"] = disabled;
-            resources["AccentButtonBorderBrush"] = Solid(start, 0.9);
-
-            // Button text has to stay readable on whatever colour is picked.
-            resources["TextOnAccentFillColorPrimaryBrush"] = Solid(Contrast(start, end));
-        }
-
-        /// <summary>Black or white, whichever reads better on the button fill.</summary>
-        private static Color Contrast(Color start, Color end)
-        {
-            double luminance = (0.2126 * (start.R + end.R) + 0.7152 * (start.G + end.G) + 0.0722 * (start.B + end.B)) / 510.0;
-            return luminance > 0.6 ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White;
         }
 
         private static void PaintPanelBrush(LauncherTheme? theme)
@@ -661,6 +594,30 @@ namespace Bloxstrap.Utility
                 {
                     RefreshWindows(restyle: false);
                     return;
+                }
+
+                // The saved theme is applied during startup before any windows are
+                // constructed. Decode a bounded-size bitmap now so the first window
+                // is created with the real artwork, not a default-colour flash.
+                if (Application.Current?.Windows.Count == 0)
+                {
+                    try
+                    {
+                        var startupImage = new BitmapImage();
+                        startupImage.BeginInit();
+                        startupImage.CacheOption = BitmapCacheOption.OnLoad;
+                        startupImage.DecodePixelWidth = 1920;
+                        startupImage.UriSource = new Uri(path, UriKind.Absolute);
+                        startupImage.EndInit();
+                        startupImage.Freeze();
+                        _backgroundSource = startupImage;
+                        RefreshWindows(restyle: false);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Logger.WriteLine("ThemeManager::StartupBackground", ex.Message);
+                    }
                 }
 
                 RefreshWindows(restyle: false);
@@ -985,6 +942,39 @@ namespace Bloxstrap.Utility
             }
             catch (InvalidDataException) { throw; }
             catch (Exception) { return null; }
+        }
+
+        private sealed class LoopingAudioReader : WaveStream
+        {
+            private readonly AudioFileReader _reader;
+            public LoopingAudioReader(AudioFileReader reader) => _reader = reader;
+            public override WaveFormat WaveFormat => _reader.WaveFormat;
+            public override long Length => _reader.Length;
+            public override long Position
+            {
+                get => _reader.Position;
+                set => _reader.Position = value;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int total = 0;
+                while (total < count)
+                {
+                    int read = _reader.Read(buffer, offset + total, count - total);
+                    if (read > 0)
+                    {
+                        total += read;
+                        continue;
+                    }
+
+                    _reader.Position = 0;
+                    read = _reader.Read(buffer, offset + total, count - total);
+                    if (read <= 0) break;
+                    total += read;
+                }
+                return total;
+            }
         }
 
         private static byte[] Combine(byte[] first, byte[] second)

@@ -28,6 +28,7 @@ namespace Bloxstrap.UI.Elements.Base
         #endregion
 
         private Grid? _themeBackgroundRoot;
+        private Border? _themeBackgroundClip;
         private Image? _themeBackgroundImage;
         private string? _themeBackgroundPath;
         private int _layoutPixelWidth;
@@ -128,16 +129,13 @@ namespace Bloxstrap.UI.Elements.Base
             if (Content is not Grid root)
                 return;
 
-            // The image may intentionally overdraw its Grid while cover-cropped;
-            // clip it to the live window bounds so resizing never paints past them.
-            root.ClipToBounds = true;
-
             if (!ReferenceEquals(root, _themeBackgroundRoot))
             {
-                if (_themeBackgroundRoot is not null && _themeBackgroundImage is not null)
-                    _themeBackgroundRoot.Children.Remove(_themeBackgroundImage);
+                if (_themeBackgroundRoot is not null && _themeBackgroundClip is not null)
+                    _themeBackgroundRoot.Children.Remove(_themeBackgroundClip);
 
                 _themeBackgroundRoot = root;
+                _themeBackgroundClip = null;
                 _themeBackgroundImage = null;
                 _themeBackgroundPath = null;
                 root.SizeChanged += (_, _) => QueueBackgroundLayoutUpdate();
@@ -145,9 +143,10 @@ namespace Bloxstrap.UI.Elements.Base
 
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
-                if (_themeBackgroundImage is not null)
-                    root.Children.Remove(_themeBackgroundImage);
+                if (_themeBackgroundClip is not null)
+                    root.Children.Remove(_themeBackgroundClip);
 
+                _themeBackgroundClip = null;
                 _themeBackgroundImage = null;
                 _themeBackgroundPath = null;
                 root.Background = backdrop ?? Brushes.Transparent;
@@ -155,31 +154,42 @@ namespace Bloxstrap.UI.Elements.Base
                 return;
             }
 
-            // Keep an opaque backing surface for reliable hit-testing while the
-            // image loads and in transparent gaps; the artwork is non-interactive.
+            // Keep the configured theme backdrop behind the artwork. The image
+            // layer itself is non-interactive and clipped to the window's content.
             root.Background = backdrop ?? Brushes.Transparent;
 
             if (_themeBackgroundImage is null || !String.Equals(_themeBackgroundPath, imagePath, StringComparison.OrdinalIgnoreCase))
             {
-                if (_themeBackgroundImage is not null)
-                    root.Children.Remove(_themeBackgroundImage);
+                if (_themeBackgroundClip is not null)
+                    root.Children.Remove(_themeBackgroundClip);
 
                 var image = new Image
                 {
-                    Stretch = Stretch.UniformToFill,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Stretch = Stretch.Fill,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
                     IsHitTestVisible = false,
                     SnapsToDevicePixels = true
                 };
                 RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-                Grid.SetRow(image, 0);
-                Grid.SetColumn(image, 0);
-                Grid.SetRowSpan(image, Math.Max(1, root.RowDefinitions.Count));
-                Grid.SetColumnSpan(image, Math.Max(1, root.ColumnDefinitions.Count));
-                Panel.SetZIndex(image, -1);
-                root.Children.Insert(0, image);
 
+                var clip = new Border
+                {
+                    ClipToBounds = true,
+                    IsHitTestVisible = false,
+                    Background = Brushes.Transparent,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Child = image
+                };
+                Grid.SetRow(clip, 0);
+                Grid.SetColumn(clip, 0);
+                Grid.SetRowSpan(clip, Math.Max(1, root.RowDefinitions.Count));
+                Grid.SetColumnSpan(clip, Math.Max(1, root.ColumnDefinitions.Count));
+                Panel.SetZIndex(clip, -1);
+                root.Children.Insert(0, clip);
+
+                _themeBackgroundClip = clip;
                 _themeBackgroundImage = image;
                 _themeBackgroundPath = imagePath;
                 DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image))?

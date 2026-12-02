@@ -78,7 +78,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             // The menu is where the music is heard, so it is started here as well:
             // startup order should never be the reason it stays silent.
-            if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted)
+            if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted && !Bloxstrap.Utility.ThemeManager.IsThemeSongPlaying)
                 MusicPlayer.Play(TimeSpan.FromSeconds(2));
 
             UpdateMusicBar();
@@ -126,11 +126,17 @@ namespace Bloxstrap.UI.Elements.Dialogs
                 return;
             }
 
-            _musicWindow = new MusicWindow { Owner = this };
+            // The library is intentionally independent of the launch menu: closing
+            // the menu to start Roblox must not close the portable music player.
+            _musicWindow = new MusicWindow { ShowInTaskbar = true, WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
+            Bloxstrap.Utility.MusicPlayer.SetDetachedWindowOpen(true);
             _musicWindow.Closed += (_, _) =>
             {
                 _musicWindow = null;
+                Bloxstrap.Utility.MusicPlayer.SetDetachedWindowOpen(false);
                 UpdateMusicBar();
+                if (App.HasDeferredExit)
+                    App.CompleteDeferredExit();
             };
             _musicWindow.Show();
         }

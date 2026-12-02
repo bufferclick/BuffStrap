@@ -38,8 +38,13 @@ namespace Bloxstrap.Utility
         private static int _index;
         private static bool _advanceOnStop;
         private static bool _advancing;
+        private static bool _detachedWindowOpen;
 
         public static MusicState State { get; private set; } = MusicState.Stopped;
+        public static bool DetachedWindowOpen => _detachedWindowOpen;
+        public static bool ExitAfterDetachedWindowCloses { get; set; }
+
+        public static void SetDetachedWindowOpen(bool isOpen) => _detachedWindowOpen = isOpen;
 
         public static string? LastError { get; private set; }
 
