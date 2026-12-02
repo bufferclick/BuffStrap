@@ -123,32 +123,23 @@ internal static class Program
             App.Settings.Prop.Themes = new List<Bloxstrap.Models.Persistable.LauncherTheme>
             {
                 new() { Name = "Smoke theme", AccentColor = "#3366CC", BackgroundOpacity = 0.5 },
-                new() { Name = "Smoke gradient", AccentColor = "#22AA66", ButtonStartColor = "#22AA66", ButtonEndColor = "#1166AA", PanelColor = "#181818" }
+                new() { Name = "Smoke gradient", AccentColor = "#22AA66", PanelColor = "#181818" }
             };
             App.Settings.Prop.ActiveThemeName = "Smoke theme";
 
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
 
-            // Accent, gradient start and gradient end are three separate things:
-            // previewing the gradient must not rewrite the accent, and the buttons
-            // must show the gradient's own two colours.
+            // Button-fill gradient customization was intentionally removed; the
+            // accent remains an independent selection/focus colour.
             var mixed = new Bloxstrap.Models.Persistable.LauncherTheme
             {
-                Name = "Smoke gradient",
+                Name = "Smoke theme",
                 AccentColor = "#112233",
-                ButtonStartColor = "#FF0000",
-                ButtonEndColor = "#0000FF",
                 PanelColor = "#101010"
             };
 
             Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
-
-            var accentFill = Application.Current.Resources["AccentButtonBackground"] as LinearGradientBrush;
-            Assert(accentFill is not null
-                   && accentFill.GradientStops[0].Color == Colors.Red
-                   && accentFill.GradientStops[1].Color == Colors.Blue,
-                "The button gradient did not use the theme's own start and end colours.");
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");
