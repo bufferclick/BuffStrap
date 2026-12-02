@@ -72,12 +72,15 @@ namespace Bloxstrap.Utility
             catch (Exception) { }
         }
 
-        /// <summary>Starts a fresh copy of BuffStrap after a reset.</summary>
+        /// <summary>Starts a fresh copy of BuffStrap after a reset. The installed
+        /// copy is preferred over the possibly temporary file this process was
+        /// launched from, so shortcuts and the reopened app agree on the build.</summary>
         public static bool Reopen()
         {
             try
             {
-                var start = new ProcessStartInfo(Paths.Process) { UseShellExecute = true, WorkingDirectory = Paths.Base };
+                string target = File.Exists(Paths.Application) ? Paths.Application : Paths.Process;
+                var start = new ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = Paths.Base };
                 Process.Start(start);
                 return true;
             }

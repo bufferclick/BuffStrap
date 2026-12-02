@@ -97,6 +97,8 @@ internal static class Program
                 Assert(menuModel.Version.Contains("test build 1234567", StringComparison.Ordinal), "A branch build was not identified as a test build.");
                 App.BuildMetadata.CommitRef = "tag/v1.0.2";
                 Assert(!menuModel.Version.Contains("test build", StringComparison.Ordinal), "A tagged build was incorrectly identified as a test build.");
+                App.BuildMetadata.CommitRef = "tag/v1.8.2-alpha.11";
+                Assert(menuModel.Version.Contains("alpha XI", StringComparison.Ordinal), "The alpha.11 build was not named alpha XI.");
             }
             finally
             {
@@ -145,6 +147,40 @@ internal static class Program
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");
+
+            Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
+
+            // The background layer is the one place that decides cropping:
+            // cover fills and centres on the focus point, fit never crops.
+            var coverRect = Bloxstrap.UI.Elements.Controls.BackgroundLayer.ComputeImageRect(
+                new Size(100, 100), new Size(200, 100), Bloxstrap.Enums.BackgroundFit.Cover, 0.5, 0.5, 1);
+            Assert(Math.Abs(coverRect.Width - 200) < 0.01 && Math.Abs(coverRect.X + 50) < 0.01,
+                "Cover placement did not fill the window around the focus point.");
+            var fitRect = Bloxstrap.UI.Elements.Controls.BackgroundLayer.ComputeImageRect(
+                new Size(100, 100), new Size(200, 100), Bloxstrap.Enums.BackgroundFit.Fit, 0.5, 0.5, 1);
+            Assert(Math.Abs(fitRect.Width - 100) < 0.01 && Math.Abs(fitRect.Height - 50) < 0.01 && Math.Abs(fitRect.Y - 25) < 0.01,
+                "Fit placement cropped part of the image.");
+            Assert(Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush is SolidColorBrush,
+                "The default window backdrop was transparent, so clicks could fall through the window.");
+
+            // The advanced image editor loads a real file (a GIF, whose logical
+            // size comes from its header) without showing the window.
+            string gifPath = Path.Combine(root, "editor-test.gif");
+            File.WriteAllBytes(gifPath, Convert.FromBase64String("R0lGODlhAgABAIAAAP///wAAACH5BAEAAAAALAAAAAACAAEAAAICRAEAOw=="));
+            var editorTheme = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Editor theme", BackgroundImage = gifPath, BackgroundFit = "Fit"
+            };
+            bool editorChanged = false;
+            var imageEditor = new BackgroundFocusWindow(editorTheme, () => editorChanged = true);
+            imageEditor.SetValue(FrameworkElement.WidthProperty, 980.0);
+            Assert(imageEditor.Content is not null, "The background image editor failed to load.");
+            var logicalSize = Bloxstrap.Utility.ThemeManager.GetImageLogicalSize(gifPath);
+            Assert(logicalSize.Width == 2 && logicalSize.Height == 1, "A GIF's logical size was not read from its header.");
+            Assert(!editorChanged, "Opening the image editor changed the theme before anything was edited.");
+
+            var modsPage = new ModsPage();
+            Assert(modsPage.Content is not null, "The Mods page failed to load.");
 
             Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
 

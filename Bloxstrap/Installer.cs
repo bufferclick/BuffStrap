@@ -27,6 +27,28 @@ namespace Bloxstrap
 
         public bool IsImplicitInstall = false;
 
+        /// <summary>
+        /// Points the Desktop and Start Menu shortcuts at the installed copy.
+        /// Windows Search launches these, so after any upgrade they must name
+        /// the build that was just installed — a stale shortcut is how an old
+        /// alpha kept opening after the user had accepted an update.
+        /// </summary>
+        public static void RefreshShortcuts()
+        {
+            try
+            {
+                if (!File.Exists(Paths.Application))
+                    return;
+
+                Shortcut.Create(Paths.Application, "", DesktopShortcut);
+                Shortcut.Create(Paths.Application, "", StartMenuShortcut);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("Installer::RefreshShortcuts", ex.Message);
+            }
+        }
+
         public string InstallLocationError { get; set; } = "";
 
         // anything we want copied should be put in here
@@ -453,12 +475,13 @@ namespace Bloxstrap
             }
 
             // Give the previous process time to exit and release the installed executable.
-            for (int i = 1; i <= 10; i++)
+            bool copied = false;
+            for (int i = 1; i <= 10 && !copied; i++)
             {
                 try
                 {
                     File.Copy(Paths.Process, Paths.Application, true);
-                    break;
+                    copied = true;
                 }
                 catch (Exception ex)
                 {
@@ -470,12 +493,28 @@ namespace Bloxstrap
                     {
                         App.Logger.WriteLine(LOG_IDENT, "Failed to update! (Could not get write permissions after 10 tries/5 seconds)");
                         App.Logger.WriteException(LOG_IDENT, ex);
-                        return;
                     }
 
                     Thread.Sleep(500);
                 }
             }
+
+            // Never report success on faith: the installed file must BE this
+            // build afterwards. Previously a locked installed copy failed
+            // silently after the user pressed Yes, so the shortcut kept
+            // launching the previous alpha while this process looked updated.
+            if (!copied || MD5Hash.FromFile(Paths.Process) != MD5Hash.FromFile(Paths.Application))
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Failed to update! (Installed copy does not match this build after copying)");
+                Frontend.ShowMessageBox(
+                    "BuffStrap could not update the installed copy, so your shortcuts still open the previous version.\n\n" +
+                    "Close every BuffStrap and Roblox window, then run this file again and choose Yes.",
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            // The shortcuts Windows Search finds must open this build now.
+            RefreshShortcuts();
 
             using (var uninstallKey = Registry.CurrentUser.CreateSubKey(App.UninstallKey))
             {

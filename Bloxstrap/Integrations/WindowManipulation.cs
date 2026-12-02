@@ -1,4 +1,4 @@
-﻿using Windows.Win32;
+using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 using System.Windows.Forms;
@@ -27,9 +27,51 @@ namespace Bloxstrap.Integrations
         {
             if (App.Settings.Prop.FakeBorderlessFullscreen)
                 FakeBorderless();
+            else if (App.Settings.Prop.EnableStretchResolution)
+                ApplyStretchResolution();
 
             // we check for changes in the function, so we can safely call it here
             ApplyWindowModifications();
+        }
+
+        /// <summary>
+        /// Built-in stretch resolution: sizes and centres the Roblox window at
+        /// the configured resolution (1080x1080, say) and nothing else. The
+        /// Windows display mode is never touched, so the desktop, other apps
+        /// and the taskbar keep the monitor's real resolution — only the
+        /// Roblox client area takes the stretched shape, which is what
+        /// stretch-res players actually want.
+        /// </summary>
+        private void ApplyStretchResolution()
+        {
+            const string LOG_IDENT = "WindowManipulation::StretchResolution";
+
+            int width = Math.Clamp(App.Settings.Prop.StretchResolutionWidth, 200, 7680);
+            int height = Math.Clamp(App.Settings.Prop.StretchResolutionHeight, 200, 7680);
+
+            try
+            {
+                Rectangle screen = Screen.PrimaryScreen.Bounds;
+                int x = screen.Left + Math.Max(0, (screen.Width - width) / 2);
+                int y = screen.Top + Math.Max(0, (screen.Height - height) / 2);
+
+                // A maximized or fullscreen window ignores SetWindowPos size;
+                // restore it to a normal window first.
+                if (PInvoke.IsZoomed(_hWnd))
+                    PInvoke.ShowWindow(_hWnd, SHOW_WINDOW_CMD.SW_RESTORE);
+
+                bool ok = PInvoke.SetWindowPos(
+                    _hWnd, (HWND)IntPtr.Zero, x, y, width, height,
+                    SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW);
+
+                App.Logger.WriteLine(LOG_IDENT, ok
+                    ? $"Set Roblox window to {width}x{height} at {x},{y} (display stays {screen.Width}x{screen.Height})"
+                    : $"SetWindowPos failed for {width}x{height}");
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine(LOG_IDENT, $"Could not apply stretch resolution: {ex.Message}");
+            }
         }
 
         private void FakeBorderless()

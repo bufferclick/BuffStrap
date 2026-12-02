@@ -55,7 +55,7 @@ namespace Bloxstrap
             if (_watcherData is null)
                 throw new Exception("Watcher data is invalid");
 
-            if (App.Settings.Prop.EnableWindowManipulation && _watcherData.Handle != 0)
+            if ((App.Settings.Prop.EnableWindowManipulation || App.Settings.Prop.EnableStretchResolution) && _watcherData.Handle != 0)
                 WindowManipulation = new(_watcherData.Handle, _watcherData.ProcessId);
 
             if (App.Settings.Prop.EnableActivityTracking)

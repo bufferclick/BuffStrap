@@ -74,6 +74,33 @@
             </ComboBox>
         </controls:OptionControl>
 
+        <TextBlock Text="Stretch resolution" FontSize="20" FontWeight="Medium" Margin="0,16,0,0" />
+
+        <controls:OptionControl
+            Header="Stretch resolution (Roblox only)"
+            Description="Sizes the Roblox window to the resolution below and centres it. Your Windows display resolution never changes — only Roblox takes the stretched shape. Takes effect the next time Roblox starts.">
+            <ui:ToggleSwitch IsChecked="{Binding EnableStretchResolution, Mode=TwoWay}" AutomationProperties.Name="Enable stretch resolution" />
+        </controls:OptionControl>
+
+        <controls:OptionControl
+            Header="Resolution"
+            Description="Width × height in pixels, for example 1080 × 1080. Values are kept between 200 and 7680.">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:TextBox Width="86" Text="{Binding StretchResolutionWidthText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                            AutomationProperties.Name="Stretch resolution width" />
+                <TextBlock Text="×" Margin="8,0,8,0" VerticalAlignment="Center" FontSize="14" />
+                <ui:TextBox Width="86" Text="{Binding StretchResolutionHeightText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                            AutomationProperties.Name="Stretch resolution height" />
+            </StackPanel>
+        </controls:OptionControl>
+
+        <WrapPanel Margin="0,8,0,0">
+            <ui:Button Content="1080 × 1080" Click="StretchPreset_Click" Tag="1080x1080" />
+            <ui:Button Content="1440 × 1080" Margin="8,0,0,0" Click="StretchPreset_Click" Tag="1440x1080" />
+            <ui:Button Content="1280 × 960" Margin="8,0,0,0" Click="StretchPreset_Click" Tag="1280x960" />
+            <ui:Button Content="1024 × 768" Margin="8,0,0,0" Click="StretchPreset_Click" Tag="1024x768" />
+        </WrapPanel>
+
         <TextBlock Text="{x:Static resources:Strings.Common_Miscellaneous}" FontSize="20" FontWeight="Medium" Margin="0,16,0,0" />
 
         <controls:OptionControl 

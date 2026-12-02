@@ -120,6 +120,22 @@ namespace Bloxstrap
             Settings.Prop = new Models.Persistable.Settings { PreReleasePromptFor = build };
             Settings.Save();
 
+            // The reset also removed the installed executable. Put THIS build
+            // back as the installed copy and point the shortcuts at it before
+            // reopening, otherwise the next launch from Windows Search finds
+            // whatever older copy happens to still be on disk.
+            try
+            {
+                if (!String.Equals(Paths.Process, Paths.Application, StringComparison.OrdinalIgnoreCase))
+                    File.Copy(Paths.Process, Paths.Application, true);
+
+                Installer.RefreshShortcuts();
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("App::OfferPreReleaseReset", $"Could not install this build after the reset: {ex.Message}");
+            }
+
             if (!Utility.FactoryReset.Reopen())
                 return;
 

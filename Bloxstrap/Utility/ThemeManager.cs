@@ -28,7 +28,7 @@ namespace Bloxstrap.Utility
         private static readonly byte[] Salt = Encoding.UTF8.GetBytes("BuffStrap theme vault v1");
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
-        private static readonly ImageBrush GradientDither = CreateGradientDither();
+        private static string? _windowStyleKey;
 
         private static Brush? _backgroundBrush;
         private static BitmapSource? _backgroundSource;
@@ -165,11 +165,93 @@ namespace Bloxstrap.Utility
         /// <summary>Accent every window is painted with, defaulting to BuffStrap red.</summary>
         public static Color AccentColor { get; private set; } = FallbackAccent;
 
-        /// <summary>Custom backdrop, or transparent to preserve the stock no-background appearance.</summary>
-        public static Brush WindowBackgroundBrush => _backgroundBrush ?? Brushes.Transparent;
+        /// <summary>
+        /// The backdrop behind every window. This is never transparent: a
+        /// transparent root lets clicks fall through an AllowsTransparency
+        /// window onto whatever is behind it, which looked exactly like the
+        /// window closing when a random spot was clicked after switching back
+        /// to the Default theme. Stock means an opaque, theme-aware solid.
+        /// </summary>
+        public static Brush WindowBackgroundBrush => _backgroundBrush ?? DefaultBackdropBrush;
+
+        public static Brush DefaultBackdropBrush => Solid(
+            App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Light
+                ? Color.FromRgb(0xF3, 0xF3, 0xF3)
+                : Color.FromRgb(0x20, 0x20, 0x20));
+
         public static string? BackgroundImagePath => _backgroundPath;
         public static BitmapSource? BackgroundImageSource => _backgroundSource;
         public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
+        public static Enums.BackgroundFit BackgroundFitMode =>
+            String.Equals(Active?.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase)
+                ? Enums.BackgroundFit.Fit
+                : Enums.BackgroundFit.Cover;
+        public static double BackgroundZoom => Math.Clamp(Active?.BackgroundZoom ?? 1, 0.05, 8);
+        public static double BackgroundFocusX => Math.Clamp(Active?.BackgroundFocusX ?? 0.5, 0, 1);
+        public static double BackgroundFocusY => Math.Clamp(Active?.BackgroundFocusY ?? 0.5, 0, 1);
+
+        /// <summary>
+        /// A file's real image size. For GIFs this reads the logical screen
+        /// size from the file header: optimized GIFs store partial frames, so
+        /// trusting the first frame's size crops off part of the picture.
+        /// </summary>
+        private static string? _logicalSizeKey;
+        private static Size _logicalSize;
+
+        public static Size GetImageLogicalSize(string path)
+        {
+            // Keyed by path plus file stamp, so replacing the file at the same
+            // path is picked up while repeat calls stay free.
+            string key = path;
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists)
+                    key = $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+            }
+            catch (Exception) { }
+
+            if (String.Equals(key, _logicalSizeKey, StringComparison.Ordinal))
+                return _logicalSize;
+
+            Size size = ReadImageLogicalSize(path);
+            _logicalSizeKey = key;
+            _logicalSize = size;
+            return size;
+        }
+
+        private static Size ReadImageLogicalSize(string path)
+        {
+            try
+            {
+                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var stream = File.OpenRead(path);
+                    Span<byte> header = stackalloc byte[13];
+                    if (stream.Read(header) == header.Length
+                        && header[0] == (byte)'G' && header[1] == (byte)'I' && header[2] == (byte)'F')
+                    {
+                        int width = header[6] | (header[7] << 8);
+                        int height = header[8] | (header[9] << 8);
+                        if (width > 0 && height > 0)
+                            return new Size(width, height);
+                    }
+                }
+
+                var decoder = BitmapDecoder.Create(
+                    new Uri(path, UriKind.Absolute),
+                    BitmapCreateOptions.DelayCreation,
+                    BitmapCacheOption.None);
+                if (decoder.Frames.Count > 0)
+                    return new Size(decoder.Frames[0].PixelWidth, decoder.Frames[0].PixelHeight);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::GetImageLogicalSize", ex.Message);
+            }
+
+            return new Size(0, 0);
+        }
 
         public static IReadOnlyList<LauncherTheme> Saved => App.Settings.Prop.Themes;
 
@@ -339,73 +421,66 @@ namespace Bloxstrap.Utility
             return brush;
         }
 
-        private static LinearGradientBrush Gradient(Color start, Color end, double angle)
+        /// <summary>
+        /// A gradient the way image editors draw one: a straight, even ramp from
+        /// the first colour to the second along the chosen angle — white fading
+        /// down into blue, grey into black — with no noise layer on top.
+        ///
+        /// The old brush wrapped the ramp in a tiled DrawingBrush with a random
+        /// noise tile stretched over it, which is why it never looked like the
+        /// reference pictures. This builds the ramp directly, interpolating in
+        /// linear light through several intermediate stops so the middle of the
+        /// ramp stays bright and the steps stay invisible on 8-bit displays.
+        /// Angle is measured clockwise from "to the right": 90 points down,
+        /// 180 points left, 0/360 points right.
+        /// </summary>
+        private static LinearGradientBrush Gradient(Color start, Color end, double angle, double opacity = 1)
         {
             double radians = Math.Clamp(angle, 0, 360) * Math.PI / 180.0;
             double dx = Math.Cos(radians) * 0.5;
             double dy = Math.Sin(radians) * 0.5;
-            var brush = new LinearGradientBrush(
-                start, end,
-                new Point(0.5 - dx, 0.5 - dy),
-                new Point(0.5 + dx, 0.5 + dy))
-            {
-                ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
-            };
-            brush.Freeze();
-            return brush;
-        }
 
-        /// <summary>Very subtle tiled RGB noise dithers out visible 8-bit gradient steps.</summary>
-        private static ImageBrush CreateGradientDither()
-        {
-            const int size = 96;
-            var pixels = new byte[size * size * 4];
-            for (int i = 0; i < pixels.Length; i += 4)
+            var brush = new LinearGradientBrush
             {
-                byte shade = (byte)Random.Shared.Next(256);
-                pixels[i] = pixels[i + 1] = pixels[i + 2] = shade;
-                pixels[i + 3] = 10;
+                StartPoint = new Point(0.5 - dx, 0.5 - dy),
+                EndPoint = new Point(0.5 + dx, 0.5 + dy),
+                MappingMode = BrushMappingMode.RelativeToBoundingBox,
+                ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation
+            };
+
+            const int stops = 8;
+            for (int i = 0; i <= stops; i++)
+            {
+                double offset = (double)i / stops;
+                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(start, end, offset), offset));
             }
 
-            BitmapSource bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
-            bitmap.Freeze();
-            var brush = new ImageBrush(bitmap)
-            {
-                TileMode = TileMode.Tile,
-                Stretch = Stretch.Fill,
-                Viewbox = new Rect(0, 0, 1, 1),
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                Viewport = new Rect(0, 0, 0.07, 0.12),
-                ViewportUnits = BrushMappingMode.RelativeToBoundingBox
-            };
+            brush.Opacity = Math.Clamp(opacity, 0, 1);
             brush.Freeze();
             return brush;
         }
 
-        private static Brush DitherGradient(LinearGradientBrush gradient, double opacity)
+        /// <summary>Interpolates two colours in linear light, so a ramp through
+        /// the middle does not dip darker than either end.</summary>
+        private static Color BlendInLinearLight(Color a, Color b, double amount)
         {
-            var drawing = new DrawingGroup();
-            var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
-            drawing.Children.Add(new GeometryDrawing(gradient, null, area));
-            drawing.Children.Add(new GeometryDrawing(GradientDither, null, area));
-
-            var result = new DrawingBrush(drawing)
+            static double ToLinear(byte channel)
             {
-                Stretch = Stretch.Fill,
-                Viewbox = new Rect(0, 0, 1, 1),
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
-                Viewport = new Rect(0, 0, 1, 1),
-                ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
-                Opacity = Math.Clamp(opacity, 0, 1)
-            };
-            result.Freeze();
-            return result;
-        }
+                double srgb = channel / 255.0;
+                return srgb <= 0.04045 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
+            }
 
-        private static Color Blend(Color a, Color b, double amount) => Color.FromRgb(
-            (byte)(a.R + (b.R - a.R) * amount),
-            (byte)(a.G + (b.G - a.G) * amount),
-            (byte)(a.B + (b.B - a.B) * amount));
+            static byte ToSrgb(double linear)
+            {
+                double srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.Pow(linear, 1.0 / 2.4) - 0.055;
+                return (byte)Math.Clamp(Math.Round(srgb * 255), 0, 255);
+            }
+
+            return Color.FromRgb(
+                ToSrgb(ToLinear(a.R) + (ToLinear(b.R) - ToLinear(a.R)) * amount),
+                ToSrgb(ToLinear(a.G) + (ToLinear(b.G) - ToLinear(a.G)) * amount),
+                ToSrgb(ToLinear(a.B) + (ToLinear(b.B) - ToLinear(a.B)) * amount));
+        }
 
         private static Color? ParseColour(string? hex)
         {
@@ -440,12 +515,33 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>Repaints windows that are already open, so a change shows at once.</summary>
+        private static string StyleKey(LauncherTheme? theme) => String.Join("|",
+            App.Settings.Prop.Theme.GetFinal(),
+            theme?.AccentColor ?? "",
+            theme?.PanelColor ?? "",
+            theme?.FontPath ?? "",
+            theme?.FontFamily ?? "",
+            theme?.IconPath ?? "");
+
+        /// <summary>
+        /// Repaints windows that are already open, so a change shows at once.
+        ///
+        /// A full restyle replaces the merged theme dictionaries, which makes
+        /// every open window flash (the "theme selection blinking"). Restyling
+        /// now only happens when something that needs it — accent, panel, font,
+        /// icon or light/dark — actually changed since the last refresh;
+        /// background-only changes just move the background layer.
+        /// </summary>
         private static void RefreshWindows(bool restyle = true)
         {
             var windows = Application.Current?.Windows;
             if (windows is null) return;
 
             Brush backdrop = WindowBackgroundBrush;
+            string styleKey = StyleKey(Active);
+            bool styleChanged = !String.Equals(styleKey, _windowStyleKey, StringComparison.Ordinal);
+            if (styleChanged)
+                _windowStyleKey = styleKey;
 
             foreach (Window window in windows)
             {
@@ -453,7 +549,7 @@ namespace Bloxstrap.Utility
 
                 if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
                 {
-                    if (restyle)
+                    if (restyle && styleChanged)
                         wpfWindow.ApplyTheme();
 
                     wpfWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
@@ -654,8 +750,7 @@ namespace Bloxstrap.Utility
                 Color first = start ?? end!.Value;
                 Color last = end ?? start!.Value;
                 double angle = Math.Clamp(theme?.BackgroundGradientAngle ?? 45, 0, 360);
-                _backgroundBrush = DitherGradient(
-                    Gradient(first, last, angle),
+                _backgroundBrush = Gradient(first, last, angle,
                     Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1));
             }
 
@@ -876,6 +971,9 @@ namespace Bloxstrap.Utility
             theme.BackgroundGradientAngle = Math.Clamp(theme.BackgroundGradientAngle, 0, 360);
             theme.BackgroundFocusX = Math.Clamp(theme.BackgroundFocusX, 0, 1);
             theme.BackgroundFocusY = Math.Clamp(theme.BackgroundFocusY, 0, 1);
+            theme.BackgroundZoom = Math.Clamp(theme.BackgroundZoom <= 0 ? 1 : theme.BackgroundZoom, 0.05, 8);
+            if (!String.Equals(theme.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase))
+                theme.BackgroundFit = "Cover";
 
             string directory = Path.Combine(ThemesRoot, SafeName(theme.Name));
             Directory.CreateDirectory(directory);

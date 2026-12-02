@@ -4,8 +4,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
-using System.ComponentModel;
 
 using Windows.Win32.Foundation;
 using Windows.Win32;
@@ -15,46 +13,29 @@ using Wpf.Ui.Controls;
 using Wpf.Ui.Mvvm.Contracts;
 using Wpf.Ui.Mvvm.Services;
 
+using Bloxstrap.UI.Elements.Controls;
+
 namespace Bloxstrap.UI.Elements.Base
 {
     public abstract class WpfUiWindow : UiWindow
     {
-        #region Drag Variables
-        private bool _isManualDrag;
-        private System.Drawing.Point _dragStartMousePos;
-        private System.Drawing.Point _dragStartWindowPos;
-        private DateTime _hitTime = DateTime.Now;
-        private readonly int _dragDelay = 10;
-        #endregion
-
         private Grid? _themeBackgroundRoot;
-        private Border? _themeBackgroundClip;
+        private BackgroundLayer? _themeBackgroundLayer;
         private Image? _themeBackgroundImage;
         private string? _themeBackgroundPath;
-        private int _layoutPixelWidth;
-        private int _layoutPixelHeight;
-        private double _layoutRootWidth = -1;
-        private double _layoutRootHeight = -1;
-        private double _layoutFocusX = -1;
-        private double _layoutFocusY = -1;
-        private readonly DispatcherTimer _backgroundLayoutTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
         public bool EnableNativeResizeHitTesting { get; set; }
 
         private readonly IThemeService _themeService = new ThemeService();
 
+        // F11 fullscreen bookkeeping: the state the window returns to.
+        private bool _isFullscreen;
+        private WindowState _stateBeforeFullscreen = WindowState.Normal;
+        private ResizeMode _resizeModeBeforeFullscreen = ResizeMode.CanResize;
+
         public WpfUiWindow()
         {
-            _backgroundLayoutTimer.Tick += (_, _) =>
-            {
-                _backgroundLayoutTimer.Stop();
-                UpdateBackgroundImageLayout();
-
-                if (_themeBackgroundImage?.Source is BitmapSource)
-                    RenderOptions.SetBitmapScalingMode(_themeBackgroundImage, BitmapScalingMode.HighQuality);
-            };
-
             ApplyTheme();
             Loaded += (_, _) => ApplyThemeBackground(
                 Bloxstrap.Utility.ThemeManager.BackgroundImagePath,
@@ -76,39 +57,15 @@ namespace Bloxstrap.UI.Elements.Base
             // there doesn't seem to be a way to query the name for merged dictionaries
             var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/UI/Style/{Enum.GetName(App.Settings.Prop.Theme.GetFinal())}.xaml") };
 
-            // A saved theme can put an image or GIF behind everything; otherwise the
-            // window keeps its transparent backdrop.
+            // The window backdrop is always opaque (see ThemeManager): a
+            // transparent root on an AllowsTransparency window lets clicks fall
+            // through to the desktop, which reads as the window closing.
             this.Resources["MainWindowBackgroundBrush"] = Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush;
-
-            //if (App.Settings.Prop.UseAcrylicBackground && useAcrylic)
-            //{
-            //    this.WindowStyle = WindowStyle.None;
-
-            //    if (!AllowsTransparency)
-            //        this.AllowsTransparency = true;
-
-            //    this.ExtendsContentIntoTitleBar = true;
-            //    this.WindowBackdropType = BackgroundType.Acrylic;
-
-            //    byte opacity = App.Settings.Prop.AcrylicBackgroundOpacity;
-
-            //    if (App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Light)
-            //        this.Resources["MainWindowBackgroundBrush"] = new SolidColorBrush(Color.FromArgb(opacity, 250, 250, 250));
-            //    else
-            //        this.Resources["MainWindowBackgroundBrush"] = new SolidColorBrush(Color.FromArgb(opacity, 32, 32, 32));
-            //}
-            //else
-            //{
-            //    this.ExtendsContentIntoTitleBar = true;
-            //    this.WindowBackdropType = BackgroundType.Mica;
-
-            //    this.Resources["MainWindowBackgroundBrush"] = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-            //}
 
             Application.Current.Resources.MergedDictionaries[customThemeIndex] = dict;
 
-            // WPF-UI resets its accent brushes above, so the theme's own button
-            // gradient and panel colour are put back afterwards.
+            // WPF-UI resets its accent brushes above, so the theme's own panel
+            // colour is put back afterwards.
             Bloxstrap.Utility.ThemeManager.ApplyBrushes(Bloxstrap.Utility.ThemeManager.Active);
 
 #if QA_BUILD
@@ -118,82 +75,75 @@ namespace Bloxstrap.UI.Elements.Base
         }
 
         /// <summary>
-        /// Keeps custom artwork in a dedicated, non-interactive visual behind the
-        /// window's controls. Animated GIFs are rendered by XamlAnimatedGif rather
-        /// than swapped through a layered-window ImageBrush.
+        /// Keeps custom artwork in a dedicated, non-interactive layer behind the
+        /// window's controls. The layer (<see cref="BackgroundLayer"/>) owns all
+        /// placement maths — cover/fit, focus point and zoom — so windows and
+        /// the image editor can never disagree about what is shown, and a GIF
+        /// is sized by its logical screen size rather than its first frame.
+        /// Animated GIFs are rendered by XamlAnimatedGif.
         /// </summary>
         public void ApplyThemeBackground(string? imagePath, BitmapSource? imageSource, double opacity, Brush? backdrop)
         {
-            Resources["MainWindowBackgroundBrush"] = backdrop ?? Brushes.Transparent;
+            backdrop ??= Bloxstrap.Utility.ThemeManager.DefaultBackdropBrush;
+            Resources["MainWindowBackgroundBrush"] = backdrop;
 
             if (Content is not Grid root)
                 return;
 
             if (!ReferenceEquals(root, _themeBackgroundRoot))
             {
-                if (_themeBackgroundRoot is not null && _themeBackgroundClip is not null)
-                    _themeBackgroundRoot.Children.Remove(_themeBackgroundClip);
+                if (_themeBackgroundRoot is not null && _themeBackgroundLayer is not null)
+                    _themeBackgroundRoot.Children.Remove(_themeBackgroundLayer);
 
                 _themeBackgroundRoot = root;
-                _themeBackgroundClip = null;
+                _themeBackgroundLayer = null;
                 _themeBackgroundImage = null;
                 _themeBackgroundPath = null;
-                root.SizeChanged += (_, _) => QueueBackgroundLayoutUpdate();
             }
+
+            root.Background = backdrop;
 
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
-                if (_themeBackgroundClip is not null)
-                    root.Children.Remove(_themeBackgroundClip);
+                if (_themeBackgroundLayer is not null)
+                    root.Children.Remove(_themeBackgroundLayer);
 
-                _themeBackgroundClip = null;
+                _themeBackgroundLayer = null;
                 _themeBackgroundImage = null;
                 _themeBackgroundPath = null;
-                root.Background = backdrop ?? Brushes.Transparent;
                 InvalidateVisual();
                 return;
             }
 
-            // Keep the configured theme backdrop behind the artwork. The image
-            // layer itself is non-interactive and clipped to the window's content.
-            root.Background = backdrop ?? Brushes.Transparent;
-
             if (_themeBackgroundImage is null || !String.Equals(_themeBackgroundPath, imagePath, StringComparison.OrdinalIgnoreCase))
             {
-                if (_themeBackgroundClip is not null)
-                    root.Children.Remove(_themeBackgroundClip);
+                if (_themeBackgroundLayer is not null)
+                    root.Children.Remove(_themeBackgroundLayer);
 
                 var image = new Image
                 {
                     Stretch = Stretch.Fill,
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Top,
                     IsHitTestVisible = false,
                     SnapsToDevicePixels = true
                 };
                 RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 
-                var clip = new Border
+                var layer = new BackgroundLayer
                 {
-                    ClipToBounds = true,
-                    IsHitTestVisible = false,
-                    Background = Brushes.Transparent,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
-                    Child = image
+                    VerticalAlignment = VerticalAlignment.Stretch
                 };
-                Grid.SetRow(clip, 0);
-                Grid.SetColumn(clip, 0);
-                Grid.SetRowSpan(clip, Math.Max(1, root.RowDefinitions.Count));
-                Grid.SetColumnSpan(clip, Math.Max(1, root.ColumnDefinitions.Count));
-                Panel.SetZIndex(clip, -1);
-                root.Children.Insert(0, clip);
+                layer.Children.Add(image);
+                Grid.SetRow(layer, 0);
+                Grid.SetColumn(layer, 0);
+                Grid.SetRowSpan(layer, Math.Max(1, root.RowDefinitions.Count));
+                Grid.SetColumnSpan(layer, Math.Max(1, root.ColumnDefinitions.Count));
+                Panel.SetZIndex(layer, -1);
+                root.Children.Insert(0, layer);
 
-                _themeBackgroundClip = clip;
+                _themeBackgroundLayer = layer;
                 _themeBackgroundImage = image;
                 _themeBackgroundPath = imagePath;
-                DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image))?
-                    .AddValueChanged(image, (_, _) => UpdateBackgroundImageLayout());
 
                 try
                 {
@@ -213,68 +163,66 @@ namespace Bloxstrap.UI.Elements.Base
                     App.Logger.WriteLine("WpfUiWindow::ApplyThemeBackground", ex.Message);
                 }
             }
-            else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource))
+            else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource)
+                     && !String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
             {
                 // Static files are decoded once off-thread and shared as a frozen
                 // bitmap. A GIF is handled by its animation behavior above.
                 _themeBackgroundImage.Source = imageSource;
             }
 
+            // Placement is read fresh on every apply, so focus/zoom/fit edits
+            // from the image editor show up without touching the image itself.
+            var activeLayer = _themeBackgroundLayer!;
+            activeLayer.Fit = Bloxstrap.Utility.ThemeManager.BackgroundFitMode;
+            activeLayer.FocusX = Bloxstrap.Utility.ThemeManager.BackgroundFocusX;
+            activeLayer.FocusY = Bloxstrap.Utility.ThemeManager.BackgroundFocusY;
+            activeLayer.Zoom = Bloxstrap.Utility.ThemeManager.BackgroundZoom;
+            activeLayer.ImageSize = Bloxstrap.Utility.ThemeManager.GetImageLogicalSize(imagePath);
+            activeLayer.Background = backdrop;
+            activeLayer.InvalidateArrange();
+
             _themeBackgroundImage.Opacity = Math.Clamp(opacity, 0, 1);
-            UpdateBackgroundImageLayout();
             InvalidateVisual();
         }
 
-        private void QueueBackgroundLayoutUpdate()
+        #region Fullscreen (F11)
+
+        /// <summary>F11 toggles fullscreen, like any other application.</summary>
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
-            if (_themeBackgroundImage?.Source is BitmapSource)
+            if (e.Key == Key.F11)
             {
-                // A full-quality resample on every WM_SIZE during a drag can pin
-                // the WPF dispatcher for large artwork. Use the fast scaler while
-                // resizing and do the precise crop once the user pauses.
-                RenderOptions.SetBitmapScalingMode(_themeBackgroundImage, BitmapScalingMode.LowQuality);
-                UpdateBackgroundImageLayout();
-                _backgroundLayoutTimer.Stop();
-                _backgroundLayoutTimer.Start();
+                ToggleFullscreen();
+                e.Handled = true;
+                return;
             }
+
+            base.OnPreviewKeyDown(e);
         }
 
-        private void UpdateBackgroundImageLayout()
+        public void ToggleFullscreen()
         {
-            if (_themeBackgroundRoot is null || _themeBackgroundImage is null
-                || _themeBackgroundImage.Source is not BitmapSource bitmap
-                || _themeBackgroundRoot.ActualWidth <= 0 || _themeBackgroundRoot.ActualHeight <= 0)
+            if (_isFullscreen)
+            {
+                _isFullscreen = false;
+                ResizeMode = _resizeModeBeforeFullscreen;
+                WindowState = _stateBeforeFullscreen;
                 return;
+            }
 
-            double rootWidth = _themeBackgroundRoot.ActualWidth;
-            double rootHeight = _themeBackgroundRoot.ActualHeight;
-            double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
-            double width = Math.Max(rootWidth, rootHeight * aspect);
-            double height = Math.Max(rootHeight, rootWidth / aspect);
-            var active = Bloxstrap.Utility.ThemeManager.Active;
-            double focusX = Math.Clamp(active?.BackgroundFocusX ?? 0.5, 0, 1);
-            double focusY = Math.Clamp(active?.BackgroundFocusY ?? 0.5, 0, 1);
-            if (_layoutPixelWidth == bitmap.PixelWidth && _layoutPixelHeight == bitmap.PixelHeight
-                && Math.Abs(_layoutRootWidth - rootWidth) < 0.1 && Math.Abs(_layoutRootHeight - rootHeight) < 0.1
-                && Math.Abs(_layoutFocusX - focusX) < 0.0001 && Math.Abs(_layoutFocusY - focusY) < 0.0001)
-                return;
+            _isFullscreen = true;
+            _stateBeforeFullscreen = WindowState;
+            _resizeModeBeforeFullscreen = ResizeMode;
 
-            _layoutPixelWidth = bitmap.PixelWidth;
-            _layoutPixelHeight = bitmap.PixelHeight;
-            _layoutRootWidth = rootWidth;
-            _layoutRootHeight = rootHeight;
-            _layoutFocusX = focusX;
-            _layoutFocusY = focusY;
+            // A NoResize window (the launch menu) must still be able to grow.
+            if (ResizeMode == ResizeMode.NoResize)
+                ResizeMode = ResizeMode.CanResize;
 
-            _themeBackgroundImage.Stretch = Stretch.Fill;
-            _themeBackgroundImage.HorizontalAlignment = HorizontalAlignment.Left;
-            _themeBackgroundImage.VerticalAlignment = VerticalAlignment.Top;
-            _themeBackgroundImage.Width = width;
-            _themeBackgroundImage.Height = height;
-            double translateX = Math.Clamp(rootWidth / 2 - width * focusX, rootWidth - width, 0);
-            double translateY = Math.Clamp(rootHeight / 2 - height * focusY, rootHeight - height, 0);
-            _themeBackgroundImage.RenderTransform = new TranslateTransform(translateX, translateY);
+            WindowState = WindowState.Maximized;
         }
+
+        #endregion
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -343,114 +291,12 @@ namespace Bloxstrap.UI.Elements.Base
             return new IntPtr(hit);
         }
 
-        #region Acrylic Drag Logic
-        // basically, the default acrylic implementation is horrible as it causes a crap ton of lag (on windows 10) when the window is moved
-        // the reason afaik is due to the window being redrawn every single time it moves, which is a no no
-        // so, we're going to do the window moving ourselves.
-        // the drag delay is controlled by the _dragDelay variable (wow). any variable between 5 and 15 should work good.
-        // 5 should not cause that much lag but i'm going to keep it at that for now
-        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
-        {
-            // skip if acrylic is not on
-            if (!App.Settings.Prop.UseAcrylicBackground)
-            {
-                base.OnPreviewMouseLeftButtonDown(e);
-                return;
-            }
-
-            if (e.ClickCount > 1)
-            {
-                base.OnPreviewMouseLeftButtonDown(e);
-                return;
-            }
-
-            var clickedElement = e.OriginalSource as DependencyObject;
-            bool isTitleBarClick = false;
-
-            while (clickedElement != null)
-            {
-                if (clickedElement is System.Windows.Controls.Button || clickedElement is Wpf.Ui.Controls.Button)
-                {
-                    base.OnPreviewMouseLeftButtonDown(e);
-                    return;
-                }
-
-                if (clickedElement is TitleBar)
-                {
-                    isTitleBarClick = true;
-                    break;
-                }
-                // Mouse events from editable text are often sourced from a
-                // ContentElement (for example, a Run inside a TextBox), which is
-                // not valid input to VisualTreeHelper.GetParent. Walk the right
-                // tree for each element type so typing and slider interaction can
-                // never throw out of the preview mouse handler.
-                clickedElement = clickedElement is Visual or System.Windows.Media.Media3D.Visual3D
-                    ? VisualTreeHelper.GetParent(clickedElement)
-                    : LogicalTreeHelper.GetParent(clickedElement);
-            }
-
-            if (isTitleBarClick)
-            {
-                _isManualDrag = true;
-
-                PInvoke.GetCursorPos(out _dragStartMousePos);
-
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                PInvoke.GetWindowRect((HWND)hwnd, out RECT rect);
-                _dragStartWindowPos = new System.Drawing.Point { X = rect.left, Y = rect.top };
-
-                this.CaptureMouse();
-                e.Handled = true;
-                return;
-            }
-
-            base.OnPreviewMouseLeftButtonDown(e);
-        }
-
-        protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
-        {
-            if (_isManualDrag)
-            {
-                _isManualDrag = false;
-                this.ReleaseMouseCapture();
-                e.Handled = true;
-            }
-            base.OnPreviewMouseLeftButtonUp(e);
-        }
-
-        protected override void OnLostMouseCapture(MouseEventArgs e)
-        {
-            // If focus changes or a control takes capture during a drag, never leave
-            // the window in a state that consumes the next click.
-            _isManualDrag = false;
-            base.OnLostMouseCapture(e);
-        }
-
-        protected override void OnPreviewMouseMove(MouseEventArgs e)
-        {
-            if (_isManualDrag && this.IsMouseCaptured)
-            {
-                if ((DateTime.Now - _hitTime).TotalMilliseconds < _dragDelay)
-                    return;
-
-                _hitTime = DateTime.Now;
-
-                PInvoke.GetCursorPos(out System.Drawing.Point pt);
-
-                int deltaX = pt.X - _dragStartMousePos.X;
-                int deltaY = pt.Y - _dragStartMousePos.Y;
-
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                PInvoke.GetWindowRect((HWND)hwnd, out Windows.Win32.Foundation.RECT rect);
-
-                int width = rect.right - rect.left;
-                int height = rect.bottom - rect.top;
-
-                PInvoke.MoveWindow((HWND)hwnd, _dragStartWindowPos.X + deltaX, _dragStartWindowPos.Y + deltaY, width, height, true);
-            }
-            base.OnPreviewMouseMove(e);
-        }
-        #endregion
+        // Window dragging is deliberately not overridden here. An earlier
+        // hand-rolled implementation captured the mouse on title-bar presses
+        // and moved the window with MoveWindow on a timer: it swallowed
+        // clicks, could leave the capture stuck, and repainted a large
+        // background image on every tick, which made dragging laggy. The
+        // WPF-UI title bar already asks Windows to move the window, and the
+        // system drag loop is smooth with or without a background image.
     }
 }

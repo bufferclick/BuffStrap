@@ -29,6 +29,11 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Normalized focal point for cover-cropped background images.</summary>
         public double BackgroundFocusX { get; set; } = 0.5;
         public double BackgroundFocusY { get; set; } = 0.5;
+        /// <summary>"Cover" fills the window (focus point chooses the crop);
+        /// "Fit" shows the entire image and lets the backdrop fill the rest.</summary>
+        public string BackgroundFit { get; set; } = "Cover";
+        /// <summary>Extra scale applied after the fit calculation (1 = exact fit).</summary>
+        public double BackgroundZoom { get; set; } = 1;
         public double BackgroundOpacity { get; set; } = 0.35;
         /// <summary>Optional looping soundtrack selected for this theme.</summary>
         public string? ThemeSongPath { get; set; }

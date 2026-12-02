@@ -229,10 +229,27 @@ namespace Bloxstrap.UI.Elements.Dialogs
             catch (Exception ex) { ShowError("Could not create all shortcuts", ex); }
         }
 
+        private AccountsWindow? _accountsWindow;
+
         private void ManageAccounts_Click(object sender, RoutedEventArgs e)
         {
-            new AccountsWindow { Owner = this }.ShowDialog();
-            Reload();
+            // Modeless, like everywhere else Accounts is opened: a modal child
+            // would disable this window until it closed.
+            if (_accountsWindow is not null)
+            {
+                if (_accountsWindow.WindowState == WindowState.Minimized)
+                    _accountsWindow.WindowState = WindowState.Normal;
+                _accountsWindow.Activate();
+                return;
+            }
+
+            _accountsWindow = new AccountsWindow { Owner = this };
+            _accountsWindow.Closed += (_, _) =>
+            {
+                _accountsWindow = null;
+                Reload();
+            };
+            _accountsWindow.Show();
         }
 
         private static void ShowError(string title, Exception ex)

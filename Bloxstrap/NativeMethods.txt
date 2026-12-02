@@ -12,3 +12,5 @@ SHObjectProperties
 GetCursorPos
 MoveWindow
 GetWindowRect
+IsZoomed
+ShowWindow

@@ -53,8 +53,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private bool _loading;
         private bool _built;
         private bool _isPreset;
-        private bool _focusDragging;
-        private string? _focusPreviewPath;
 
         /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
         private string? _savedName;
@@ -87,7 +85,25 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             foreach (var theme in ThemeManager.Saved)
                 entries.Add(new ThemeEntry { Name = theme.Name, Theme = theme });
 
-            ThemeList.ItemsSource = entries;
+            // Rebinding the list on every refresh reset its selection and made
+            // the whole page blink. When the same themes are already shown,
+            // keep the existing rows and only point them at fresh data.
+            if (ThemeList.ItemsSource is List<ThemeEntry> current
+                && current.Count == entries.Count
+                && current.Zip(entries, (a, b) => String.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)).All(x => x))
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    current[i].Theme = entries[i].Theme;
+                    current[i].IsPreset = entries[i].IsPreset;
+                }
+                ThemeList.Items.Refresh();
+            }
+            else
+            {
+                ThemeList.ItemsSource = entries;
+            }
+
             CountText.Text = $"{ThemeManager.Saved.Count} of 15 of your own themes";
 
             // Always reopen on the persisted active theme rather than a transient
@@ -100,7 +116,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _isPreset = ThemeManager.IsPreset(_draft.Name);
             _savedName = _isPreset ? null : _draft.Name;
-            ThemeList.SelectedItem = entries.FirstOrDefault(x => x.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase));
+            var shown = (ThemeList.ItemsSource as List<ThemeEntry>) ?? entries;
+            ThemeList.SelectedItem = shown.FirstOrDefault(x => x.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase));
 
             _loading = false;
             UpdateFields();
@@ -156,20 +173,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
-            if (_draft.BackgroundImage is null)
-            {
-                _focusPreviewPath = null;
-                ImageFocusPreview.Source = null;
-                ImageFocusPreview.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                ImageFocusPreview.Visibility = Visibility.Visible;
-                if (!String.Equals(_focusPreviewPath, _draft.BackgroundImage, StringComparison.OrdinalIgnoreCase))
-                    ImageFocusPreview.Source = null;
-                LoadImageFocusPreview(_draft.BackgroundImage);
-            }
-            PositionFocusMarker();
+            UpdatePlacementText();
             ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : Path.GetFileName(_draft.ThemeSongPath);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
             FontText.Text = _draft.FontPath is not null
@@ -300,105 +304,48 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             QueueSave();
         }
 
-        private void ImageFocusCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void UpdatePlacementText()
         {
-            _focusDragging = true;
-            ImageFocusCanvas.CaptureMouse();
-            SetImageFocus(e.GetPosition(ImageFocusCanvas));
-            e.Handled = true;
+            if (BackgroundPlacementText is null) return;
+
+            BackgroundPlacementText.Text = _draft.BackgroundImage is null
+                ? "No image selected."
+                : String.Equals(_draft.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase)
+                    ? $"Whole image shown (no cropping) · zoom {(Math.Clamp(_draft.BackgroundZoom <= 0 ? 1 : _draft.BackgroundZoom, 0.05, 8)):0.00}×"
+                    : $"Fills the window · focus {(int)Math.Round(_draft.BackgroundFocusX * 100)}% across, {(int)Math.Round(_draft.BackgroundFocusY * 100)}% down · zoom {(Math.Clamp(_draft.BackgroundZoom <= 0 ? 1 : _draft.BackgroundZoom, 0.05, 8)):0.00}×";
         }
 
-        private void ImageFocusCanvas_MouseMove(object sender, MouseEventArgs e)
+        private Bloxstrap.UI.Elements.Dialogs.BackgroundFocusWindow? _imageEditor;
+
+        /// <summary>Opens the advanced image editor as a modeless window, so
+        /// the settings window stays usable while positioning the artwork.</summary>
+        private void OpenImageEditor_Click(object sender, RoutedEventArgs e)
         {
-            if (_focusDragging && e.LeftButton == MouseButtonState.Pressed)
-                SetImageFocus(e.GetPosition(ImageFocusCanvas));
-        }
-
-        private void ImageFocusCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-        {
-            if (!_focusDragging) return;
-            SetImageFocus(e.GetPosition(ImageFocusCanvas));
-            _focusDragging = false;
-            ImageFocusCanvas.ReleaseMouseCapture();
-            e.Handled = true;
-        }
-
-        private void SetImageFocus(Point point)
-        {
-            if (ImageFocusCanvas.ActualWidth <= 0 || ImageFocusCanvas.ActualHeight <= 0) return;
-
-            double canvasWidth = ImageFocusCanvas.ActualWidth;
-            double canvasHeight = ImageFocusCanvas.ActualHeight;
-            double imageAspect = ImageFocusPreview.Source is BitmapSource bitmap && bitmap.PixelHeight > 0
-                ? (double)bitmap.PixelWidth / bitmap.PixelHeight
-                : canvasWidth / canvasHeight;
-            double renderedWidth = Math.Max(canvasWidth, canvasHeight * imageAspect);
-            double renderedHeight = Math.Max(canvasHeight, canvasWidth / imageAspect);
-            double cropX = (renderedWidth - canvasWidth) / 2;
-            double cropY = (renderedHeight - canvasHeight) / 2;
-            _draft.BackgroundFocusX = Math.Clamp((point.X + cropX) / renderedWidth, 0, 1);
-            _draft.BackgroundFocusY = Math.Clamp((point.Y + cropY) / renderedHeight, 0, 1);
-            PositionFocusMarker();
-            ThemeManager.RefreshBackgroundPosition(_draft);
-            QueueSave();
-        }
-
-        private void PositionFocusMarker()
-        {
-            if (ImageFocusCanvas is null || ImageFocusMarker is null) return;
-            double canvasWidth = ImageFocusCanvas.ActualWidth;
-            double canvasHeight = ImageFocusCanvas.ActualHeight;
-            double imageAspect = ImageFocusPreview?.Source is BitmapSource bitmap && bitmap.PixelHeight > 0
-                ? (double)bitmap.PixelWidth / bitmap.PixelHeight
-                : canvasWidth / Math.Max(canvasHeight, 1);
-            double renderedWidth = Math.Max(canvasWidth, canvasHeight * imageAspect);
-            double renderedHeight = Math.Max(canvasHeight, canvasWidth / imageAspect);
-            double markerX = _draft.BackgroundFocusX * renderedWidth - (renderedWidth - canvasWidth) / 2;
-            double markerY = _draft.BackgroundFocusY * renderedHeight - (renderedHeight - canvasHeight) / 2;
-            Canvas.SetLeft(ImageFocusMarker, markerX - ImageFocusMarker.Width / 2);
-            Canvas.SetTop(ImageFocusMarker, markerY - ImageFocusMarker.Height / 2);
-            Canvas.SetLeft(ImageFocusDot, markerX - ImageFocusDot.Width / 2);
-            Canvas.SetTop(ImageFocusDot, markerY - ImageFocusDot.Height / 2);
-        }
-
-        private void LoadImageFocusPreview(string? path)
-        {
-            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path) || path == _focusPreviewPath) return;
-            _focusPreviewPath = path;
-
-            // Decode just the preview frame off the dispatcher. GIFs are shown as a
-            // still preview here; the window keeps using the animated renderer.
-            var worker = new Thread(() =>
+            if (String.IsNullOrWhiteSpace(_draft.BackgroundImage) || !File.Exists(_draft.BackgroundImage))
             {
-                try
-                {
-                    var decoder = BitmapDecoder.Create(new Uri(path, UriKind.Absolute),
-                        BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnLoad);
-                    if (decoder.Frames.Count == 0) return;
-                    BitmapSource frame = decoder.Frames[0];
-                    if (frame.PixelWidth > 960)
-                    {
-                        double ratio = 960.0 / frame.PixelWidth;
-                        frame = new TransformedBitmap(frame, new ScaleTransform(ratio, ratio));
-                    }
-                    if (frame.CanFreeze) frame.Freeze();
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        if (String.Equals(_draft.BackgroundImage, path, StringComparison.OrdinalIgnoreCase))
-                        {
-                            ImageFocusPreview.Source = frame;
-                            ImageFocusPreview.Visibility = Visibility.Visible;
-                            PositionFocusMarker();
-                        }
-                    });
-                }
-                catch (Exception ex)
-                {
-                    App.Logger.WriteLine("ThemesPage::LoadImageFocusPreview", ex.Message);
-                }
-            }) { IsBackground = true, Name = "Theme image preview" };
-            worker.SetApartmentState(ApartmentState.STA);
-            worker.Start();
+                Frontend.ShowMessageBox("Choose an image or GIF first.", MessageBoxImage.Information);
+                return;
+            }
+
+            if (_imageEditor is not null)
+            {
+                if (_imageEditor.WindowState == WindowState.Minimized)
+                    _imageEditor.WindowState = WindowState.Normal;
+                _imageEditor.Activate();
+                return;
+            }
+
+            _imageEditor = new Bloxstrap.UI.Elements.Dialogs.BackgroundFocusWindow(_draft, () =>
+            {
+                ThemeManager.RefreshBackgroundPosition(_draft);
+                UpdatePlacementText();
+                QueueSave();
+            })
+            {
+                Owner = Window.GetWindow(this)
+            };
+            _imageEditor.Closed += (_, _) => _imageEditor = null;
+            _imageEditor.Show();
         }
 
         private void New_Click(object sender, RoutedEventArgs e)
@@ -538,9 +485,17 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (dialog.ShowDialog() != true) return;
 
             _draft.BackgroundImage = dialog.FileName;
+            // A new picture starts framed in full: the editor decides the crop,
+            // never a stale focus point left over from the previous image.
+            _draft.BackgroundFocusX = 0.5;
+            _draft.BackgroundFocusY = 0.5;
+            _draft.BackgroundZoom = 1;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
+
+            // Straight into positioning, while the choice is fresh.
+            OpenImageEditor_Click(this, new RoutedEventArgs());
         }
 
         private void ClearBackground_Click(object sender, RoutedEventArgs e)
