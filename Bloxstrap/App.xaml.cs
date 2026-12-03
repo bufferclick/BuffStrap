@@ -40,6 +40,29 @@ namespace Bloxstrap
 
         public static string Version = Assembly.GetExecutingAssembly().GetName().Version!.ToString()[..^2];
 
+        /// <summary>
+        /// The version the way a tester reads it: "1.8.2 alpha 13" for a
+        /// pre-release build, plain "1.8.2" otherwise.
+        /// </summary>
+        public static string DisplayVersion
+        {
+            get
+            {
+                if (IsPreReleaseBuild)
+                {
+                    string tag = BuildMetadata.CommitRef;
+                    int slash = tag.LastIndexOf('/');
+                    string name = slash >= 0 ? tag[(slash + 1)..] : tag;
+
+                    var alpha = Regex.Match(name, @"alpha\.(\d+)", RegexOptions.IgnoreCase);
+                    if (alpha.Success)
+                        return $"{Version} alpha {alpha.Groups[1].Value}";
+                }
+
+                return Version;
+            }
+        }
+
         public static Bootstrapper? Bootstrapper { get; set; } = null!;
 
         public static bool IsActionBuild => !String.IsNullOrEmpty(BuildMetadata.CommitRef);
@@ -117,7 +140,7 @@ namespace Bloxstrap
             // settings file that carries only the marker, so the copy that opens
             // next starts from defaults and does not ask the same thing again.
             Utility.ThemeManager.Shutdown();
-            Settings.Prop = new Models.Persistable.Settings { PreReleasePromptFor = build };
+            Settings.Prop = new Models.Persistable.Settings { PreReleasePromptFor = build, LastSeenVersion = DisplayVersion };
             Settings.Save();
 
             // The reset also removed the installed executable. Put THIS build
@@ -141,6 +164,30 @@ namespace Bloxstrap
 
             // The files this process is running from are gone; a fresh copy is starting.
             Terminate();
+        }
+
+        /// <summary>
+        /// Says "BuffStrap has been upgraded to …" once per new build. The
+        /// first run only records the build; an announcement needs a previous
+        /// different build to have been seen.
+        /// </summary>
+        private static void NotifyIfUpgraded()
+        {
+            string current = DisplayVersion;
+            string? previous = Settings.Prop.LastSeenVersion;
+
+            if (String.Equals(previous, current, StringComparison.Ordinal))
+                return;
+
+            Settings.Prop.LastSeenVersion = current;
+            Settings.Save();
+
+            // Announce when an earlier build was recorded — or when settings
+            // exist at all: builds from before this marker existed never
+            // recorded one, and their users upgraded too. A genuine first
+            // install (nothing could be loaded) only records the build.
+            if (previous is not null || Settings.Loaded)
+                Frontend.ShowMessageBox($"BuffStrap has been upgraded to {current}.", MessageBoxImage.Information);
         }
 
         private static ErrorCode? _deferredExitCode;
@@ -435,6 +482,13 @@ namespace Bloxstrap
 
                 if (!LaunchSettings.BypassUpdateCheck)
                     Installer.HandleUpgrade();
+
+                // Announce an upgrade once, whichever way the new build got
+                // here (updater, or a tester running the new exe by hand).
+                // Helper processes (watcher, updater, uninstaller) never do.
+                if (!LaunchSettings.WatcherFlag.Active && !LaunchSettings.BackgroundUpdaterFlag.Active &&
+                    !LaunchSettings.UninstallFlag.Active && !LaunchSettings.QuietFlag.Active)
+                    NotifyIfUpgraded();
 
 #if !DEBUG && !QA_BUILD
                 // Check at app startup, not just when Roblox is launched. Helper and
