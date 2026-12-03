@@ -78,7 +78,7 @@
 
         <controls:OptionControl
             Header="Stretch resolution (Roblox only)"
-            Description="Sizes the Roblox window to the resolution below and centres it. Your Windows display resolution never changes — only Roblox takes the stretched shape. Takes effect the next time Roblox starts.">
+            Description="Keeps the Roblox window at the resolution below while you play, so Roblox renders at exactly that size. If Roblox opens fullscreen, it is first brought back to a window — fullscreen renders at your desktop resolution instead. Your Windows display resolution never changes. Takes effect the next time Roblox starts.">
             <ui:ToggleSwitch IsChecked="{Binding EnableStretchResolution, Mode=TwoWay}" AutomationProperties.Name="Enable stretch resolution" />
         </controls:OptionControl>
 

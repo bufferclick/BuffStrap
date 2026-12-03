@@ -74,13 +74,25 @@ namespace Bloxstrap.Utility
 
         /// <summary>Starts a fresh copy of BuffStrap after a reset. The installed
         /// copy is preferred over the possibly temporary file this process was
-        /// launched from, so shortcuts and the reopened app agree on the build.</summary>
+        /// launched from, so shortcuts and the reopened app agree on the build.
+        ///
+        /// The new copy is started through a short delay, not immediately: this
+        /// process is still exiting, and a copy that starts while the old one
+        /// holds the log file is mistaken for a duplicate launch and exits
+        /// silently — BuffStrap looked like it never reopened at all.</summary>
         public static bool Reopen()
         {
             try
             {
                 string target = File.Exists(Paths.Application) ? Paths.Application : Paths.Process;
-                var start = new ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = Paths.Base };
+                var start = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c timeout /t 2 /nobreak >nul && start \"\" \"{target}\"",
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = Paths.Base
+                };
                 Process.Start(start);
                 return true;
             }

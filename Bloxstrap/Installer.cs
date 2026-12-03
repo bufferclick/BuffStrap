@@ -423,6 +423,13 @@ namespace Bloxstrap
         {
             const string LOG_IDENT = "Installer::HandleUpgrade";
 
+            // Every launch first makes sure the shortcuts Windows Search finds
+            // point at the installed copy. A stale shortcut (an older alpha, or
+            // a folder that no longer exists) is what made BuffStrap appear to
+            // "not open" after an upgrade was accepted.
+            if (File.Exists(Paths.Application))
+                RefreshShortcuts();
+
             if (!File.Exists(Paths.Application) || Paths.Process == Paths.Application)
                 return;
 

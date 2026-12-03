@@ -35,6 +35,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             public string Name { get; set; } = "";
             public string? Source { get; set; }
             public MediaFont? Family { get; set; }
+            /// <summary>The installed font file, so choosing a font stores the
+            /// file with the theme and exports can carry it.</summary>
+            public string? FilePath { get; set; }
         }
 
         private enum ColourTarget
@@ -42,7 +45,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             Accent,
             Panel,
             BackgroundStart,
-            BackgroundEnd
+            BackgroundEnd,
+            Text
         }
 
         private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -62,6 +66,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             InitializeComponent();
 
             Loaded += (_, _) => RefreshAll();
+            Unloaded += (_, _) => FlushPendingSave();
             _saveTimer.Tick += (_, _) => Persist();
         }
 
@@ -127,8 +132,10 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             if (_loading || ThemeList.SelectedItem is not ThemeEntry entry) return;
 
-            // Anything pending belongs to the theme being left behind.
-            _saveTimer.Stop();
+            // Anything pending belongs to the theme being left behind. Save it
+            // first: stopping the timer and swapping the draft used to throw
+            // away the last edit (a font pick, most visibly) without a word.
+            FlushPendingSave();
 
             _isPreset = entry.IsPreset;
             _savedName = entry.IsPreset ? null : entry.Name;
@@ -172,9 +179,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
+            var text = ParseColour(_draft.TextColor ?? "#FFFFFF");
+            TextSwatch.Background = new SolidColorBrush(text);
+            TextText.Text = _draft.TextColor?.ToUpperInvariant() ?? "Default";
+
+            PanelOpacitySlider.Value = 1 - Math.Clamp(_draft.PanelOpacity, 0, 1);
+            PanelOpacityText.Text = $"{(int)Math.Round((1 - _draft.PanelOpacity) * 100)}%";
+
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
             UpdatePlacementText();
-            ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : Path.GetFileName(_draft.ThemeSongPath);
+            ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : _draft.ThemeSongFileName ?? Path.GetFileName(_draft.ThemeSongPath);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
             FontText.Text = _draft.FontPath is not null
                 ? "Imported: " + Path.GetFileName(_draft.FontPath)
@@ -294,6 +308,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             QueueSave();
         }
 
+        private void PanelOpacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || PanelOpacityText is null) return;
+
+            _draft.PanelOpacity = 1 - e.NewValue;
+            PanelOpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
+            ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
+        }
+
         private void BackgroundAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_loading || BackgroundAngleText is null) return;
@@ -389,6 +413,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private void Panel_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Panel);
         private void BackgroundStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundStart);
         private void BackgroundEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundEnd);
+        private void Text_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Text);
 
         private void OpenPicker(object sender, ColourTarget target)
         {
@@ -399,6 +424,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
                 ColourTarget.BackgroundStart => ParseColour(_draft.BackgroundStartColor ?? _draft.BackgroundEndColor ?? "#202020"),
                 ColourTarget.BackgroundEnd => ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020"),
+                ColourTarget.Text => ParseColour(_draft.TextColor ?? "#FFFFFF"),
                 _ => ParseColour(_draft.AccentColor)
             };
 
@@ -431,6 +457,12 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     BackgroundEndSwatch.Background = new SolidColorBrush(colour);
                     break;
 
+                case ColourTarget.Text:
+                    _draft.TextColor = hex;
+                    TextSwatch.Background = new SolidColorBrush(colour);
+                    TextText.Text = hex.ToUpperInvariant();
+                    break;
+
                 default:
                     _draft.AccentColor = hex;
                     AccentSwatch.Background = new SolidColorBrush(colour);
@@ -453,6 +485,22 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _saveTimer.Stop();
             _saveTimer.Start();
+        }
+
+        /// <summary>Writes any debounced edit now, instead of losing it.</summary>
+        private void FlushPendingSave()
+        {
+            if (!_saveTimer.IsEnabled) return;
+            _saveTimer.Stop();
+            Persist();
+        }
+
+        private void TextClear_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.TextColor = null;
+            ThemeManager.ApplySilently(_draft);
+            QueueSave();
+            UpdateFields();
         }
 
         private void PanelClear_Click(object sender, RoutedEventArgs e)
@@ -532,12 +580,18 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
                 string directory = Path.Combine(ThemeManager.ThemesRoot, String.IsNullOrWhiteSpace(safeName) ? "theme" : safeName);
                 Directory.CreateDirectory(directory);
-                string destination = Path.Combine(directory, "theme-song" + extension);
+                // Keep the song's real file name ("My Song.mp3"), not an
+                // internal "theme-song.mp3": that name is what the editor
+                // shows and what an exported theme carries.
+                string songName = new string(info.Name.Select(c =>
+                    Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
+                string destination = Path.Combine(directory, songName.Length > 0 ? songName : "theme-song" + extension);
                 File.Copy(dialog.FileName, destination, true);
 
                 _draft.ThemeSongPath = destination;
                 _draft.ThemeSongExtension = extension;
-                ThemeSongText.Text = Path.GetFileName(destination);
+                _draft.ThemeSongFileName = info.Name;
+                ThemeSongText.Text = info.Name;
                 // Persist the portable local asset immediately; don't depend on the
                 // editor debounce timer before the user closes BuffStrap.
                 if (_savedName is null)
@@ -565,6 +619,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private void ClearThemeSong_Click(object sender, RoutedEventArgs e)
         {
             _draft.ThemeSongPath = null;
+            _draft.ThemeSongFileName = null;
             _draft.ThemeSongExtension = null;
             ThemeSongText.Text = "None";
             ThemeManager.Store(_draft.Clone());
@@ -621,7 +676,10 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (_loading || FontBox.SelectedItem is not FontChoice choice) return;
             if (choice.Name.StartsWith("Imported:", StringComparison.Ordinal)) return;
 
-            _draft.FontPath = null;
+            // Store the font's file with the theme, not just its family
+            // name: the theme then keeps its font on PCs (and in exported
+            // .buffstrap files) that do not have that font installed.
+            _draft.FontPath = choice.FilePath;
             _draft.FontFamily = choice.Source;
 
             ThemeManager.ApplySilently(_draft);
@@ -634,15 +692,21 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             var list = new List<FontChoice> { new() { Name = "Default", Source = null, Family = null } };
 
+            var fontFiles = ThemeManager.InstalledFontFiles();
+
             try
             {
                 foreach (var family in Fonts.SystemFontFamilies)
                 {
+                    string display = family.FamilyNames.Values.FirstOrDefault() ?? family.Source;
+                    fontFiles.TryGetValue(family.Source, out string? bySource);
+                    fontFiles.TryGetValue(display, out string? byName);
                     list.Add(new FontChoice
                     {
-                        Name = family.FamilyNames.Values.FirstOrDefault() ?? family.Source,
+                        Name = display,
                         Source = family.Source,
-                        Family = family
+                        Family = family,
+                        FilePath = bySource ?? byName
                     });
                 }
             }

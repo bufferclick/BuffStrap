@@ -1,4 +1,4 @@
-using Bloxstrap.AppData;
+﻿using Bloxstrap.AppData;
 using Bloxstrap.Integrations;
 
 namespace Bloxstrap
@@ -126,7 +126,12 @@ namespace Bloxstrap
             WindowManipulation?.Start();
 
             while (Utilities.GetProcessesSafe().Any(x => x.Id == _watcherData.ProcessId))
+            {
+                // Stretch resolution is enforced, not applied once: the client
+                // resizes (or fullscreens) while loading, after Start() ran.
+                WindowManipulation?.MaintainStretchResolution();
                 await Task.Delay(1000);
+            }
 
             AppStorageManager.Apply();
 

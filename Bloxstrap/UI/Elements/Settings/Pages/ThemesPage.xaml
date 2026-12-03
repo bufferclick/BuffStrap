@@ -1,4 +1,4 @@
-<ui:UiPage x:Class="Bloxstrap.UI.Elements.Settings.Pages.ThemesPage"
+﻿<ui:UiPage x:Class="Bloxstrap.UI.Elements.Settings.Pages.ThemesPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -83,6 +83,20 @@
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
 
+                            <TextBlock Text="TEXT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Colour of labels and body text across BuffStrap."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the text colour"
+                                        Click="Text_Click" AutomationProperties.Name="Pick text colour">
+                                    <Border x:Name="TextSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="#FFFFFF" />
+                                </Button>
+                                <ui:Button Content="Clear" Margin="10,0,0,0" Click="TextClear_Click" />
+                                <TextBlock x:Name="TextText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+
                         </StackPanel>
                     </Border>
 
@@ -103,9 +117,18 @@
                                 <TextBlock x:Name="PanelText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="Glass" Width="92" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="PanelOpacitySlider" Width="180" Minimum="0" Maximum="1" TickFrequency="0.05"
+                                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Value="1" ValueChanged="PanelOpacity_Changed"
+                                        AutomationProperties.Name="Panel transparency" />
+                                <TextBlock x:Name="PanelOpacityText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                            </StackPanel>
+                            <TextBlock Text="0% is a solid panel. Raise it and the panels turn into frosted liquid glass, with the background glowing through them."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
                             <TextBlock Text="BACKGROUND GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                            <TextBlock Text="Used when no image is selected. Scrolling texture helps smooth colour bands."
+                            <TextBlock Text="Used when no image is selected. The first colour glows from the middle of the window and blends into the second towards the edges."
                                        FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <WrapPanel Margin="0,8,0,0">
                                 <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Background gradient start"

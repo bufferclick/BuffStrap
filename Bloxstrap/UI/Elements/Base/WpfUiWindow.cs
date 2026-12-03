@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -29,9 +29,14 @@ namespace Bloxstrap.UI.Elements.Base
 
         private readonly IThemeService _themeService = new ThemeService();
 
+        // The light/dark style dictionary currently merged into the app, shared
+        // by every window. Replacing it makes all open windows repaint from
+        // scratch (the visible "blink" when a theme was selected), so it only
+        // happens when the light/dark mode actually changes.
+        private static Enums.Theme? _appliedStyleMode;
+
         // F11 fullscreen bookkeeping: the state the window returns to.
         private bool _isFullscreen;
-        private System.Windows.WindowState _stateBeforeFullscreen = System.Windows.WindowState.Normal;
         private ResizeMode _resizeModeBeforeFullscreen = ResizeMode.CanResize;
 
         public WpfUiWindow()
@@ -48,21 +53,32 @@ namespace Bloxstrap.UI.Elements.Base
         {
             const int customThemeIndex = 2; // index for CustomTheme merged dictionary
 
-            _themeService.SetTheme(App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
+            var mode = App.Settings.Prop.Theme.GetFinal();
+
             // Use the same restrained red in both themes instead of the Windows blue accent,
             // unless a saved theme has picked its own colour.
             Wpf.Ui.Appearance.Accent.Apply(Bloxstrap.Utility.ThemeManager.AccentColor,
-                App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
-
-            // there doesn't seem to be a way to query the name for merged dictionaries
-            var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/UI/Style/{Enum.GetName(App.Settings.Prop.Theme.GetFinal())}.xaml") };
+                mode == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
 
             // The window backdrop is always opaque (see ThemeManager): a
             // transparent root on an AllowsTransparency window lets clicks fall
             // through to the desktop, which reads as the window closing.
             this.Resources["MainWindowBackgroundBrush"] = Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush;
 
-            Application.Current.Resources.MergedDictionaries[customThemeIndex] = dict;
+            // Swapping the merged style dictionary forces every control in
+            // every window to re-template, which is the flash people saw when
+            // picking a theme. Accent, panel, text and background changes all
+            // travel through resources and need no dictionary swap; only a
+            // light/dark change does.
+            if (_appliedStyleMode != mode)
+            {
+                _appliedStyleMode = mode;
+                _themeService.SetTheme(mode == Enums.Theme.Dark ? ThemeType.Dark : ThemeType.Light);
+
+                // there doesn't seem to be a way to query the name for merged dictionaries
+                var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/UI/Style/{Enum.GetName(mode)}.xaml") };
+                Application.Current.Resources.MergedDictionaries[customThemeIndex] = dict;
+            }
 
             // WPF-UI resets its accent brushes above, so the theme's own panel
             // colour is put back afterwards.
@@ -201,18 +217,23 @@ namespace Bloxstrap.UI.Elements.Base
             base.OnPreviewKeyDown(e);
         }
 
+        /// <summary>
+        /// F11 behaves exactly like the maximize/restore button in the title
+        /// bar: a maximized window goes back to a normal window, and any other
+        /// window maximizes. (The first version remembered a "before" state,
+        /// so on an already-maximized window F11 appeared to do nothing.)
+        /// </summary>
         public void ToggleFullscreen()
         {
-            if (_isFullscreen)
+            if (WindowState == System.Windows.WindowState.Maximized)
             {
                 _isFullscreen = false;
                 ResizeMode = _resizeModeBeforeFullscreen;
-                WindowState = _stateBeforeFullscreen;
+                WindowState = System.Windows.WindowState.Normal;
                 return;
             }
 
             _isFullscreen = true;
-            _stateBeforeFullscreen = this.WindowState;
             _resizeModeBeforeFullscreen = ResizeMode;
 
             // A NoResize window (the launch menu) must still be able to grow.

@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.Versioning;
 using System.IO;
 using System.Diagnostics;
@@ -99,6 +99,8 @@ internal static class Program
                 Assert(!menuModel.Version.Contains("test build", StringComparison.Ordinal), "A tagged build was incorrectly identified as a test build.");
                 App.BuildMetadata.CommitRef = "tag/v1.8.2-alpha.11";
                 Assert(menuModel.Version.Contains("alpha XI", StringComparison.Ordinal), "The alpha.11 build was not named alpha XI.");
+                App.BuildMetadata.CommitRef = "tag/v1.8.2-alpha.12";
+                Assert(menuModel.Version.Contains("alpha XII", StringComparison.Ordinal), "The alpha.12 build was not named alpha XII.");
             }
             finally
             {
@@ -147,6 +149,53 @@ internal static class Program
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");
+
+            Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
+
+            // The gradient grows out of the middle: first colour in the
+            // centre, second colour at both edges.
+            var gradientTheme = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Gradient theme", AccentColor = "#112233",
+                BackgroundStartColor = "#FF0000", BackgroundEndColor = "#0000FF"
+            };
+            Bloxstrap.Utility.ThemeManager.PreviewBrushes(gradientTheme);
+            var gradientBrush = (LinearGradientBrush)Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush;
+            Assert(gradientBrush.GradientStops.Count == 9
+                && gradientBrush.GradientStops[4].Color == (Color)ColorConverter.ConvertFromString("#FF0000")
+                && gradientBrush.GradientStops[0].Color == (Color)ColorConverter.ConvertFromString("#0000FF")
+                && gradientBrush.GradientStops[8].Color == (Color)ColorConverter.ConvertFromString("#0000FF"),
+                "The background gradient did not grow out of the middle.");
+
+            // Panels are frosted glass at the theme's opacity, text takes the
+            // theme's colour.
+            var glassTheme = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Glass theme", AccentColor = "#112233", PanelColor = "#202020",
+                PanelOpacity = 0.5, TextColor = "#FF0000"
+            };
+            Bloxstrap.Utility.ThemeManager.ApplyBrushes(glassTheme);
+            var panelBrush = (LinearGradientBrush)Application.Current.Resources["ApplicationBackgroundBrush"];
+            Assert(panelBrush.GradientStops[1].Color.A == 128, "Panel glass did not apply the panel opacity.");
+            Assert(((SolidColorBrush)Application.Current.Resources["TextFillColorPrimaryBrush"]).Color
+                == (Color)ColorConverter.ConvertFromString("#FF0000"), "The text colour was not applied.");
+
+            // An exported theme carries its font file and its song's real
+            // name, so an import on another PC keeps both.
+            string songPath = Path.Combine(root, "My Song.mp3");
+            File.WriteAllBytes(songPath, new byte[] { 1, 2, 3, 4 });
+            var exportTheme = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Export theme", AccentColor = "#112233", FontFamily = "Arial",
+                ThemeSongPath = songPath
+            };
+            string exportPath = Path.Combine(root, "export-theme.buffstrap");
+            Bloxstrap.Utility.ThemeManager.Export(exportTheme, exportPath);
+            var imported = Bloxstrap.Utility.ThemeManager.Import(exportPath);
+            Assert(imported.FontPath is not null && File.Exists(imported.FontPath),
+                "The exported theme did not carry its font file.");
+            Assert(imported.ThemeSongPath is not null && Path.GetFileName(imported.ThemeSongPath) == "My Song.mp3",
+                "The exported theme song lost its file name.");
 
             Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
 

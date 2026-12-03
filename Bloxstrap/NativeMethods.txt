@@ -14,3 +14,4 @@ MoveWindow
 GetWindowRect
 IsZoomed
 ShowWindow
+GetClientRect

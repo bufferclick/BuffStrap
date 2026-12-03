@@ -1,4 +1,4 @@
-using Bloxstrap.Models.Persistable;
+﻿using Bloxstrap.Models.Persistable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using NAudio.Wave;
 using MediaFont = System.Windows.Media.FontFamily;
 
@@ -384,6 +385,7 @@ namespace Bloxstrap.Utility
             try
             {
                 PaintPanelBrush(theme);
+                PaintTextBrush(theme);
             }
             catch (Exception ex)
             {
@@ -391,22 +393,69 @@ namespace Bloxstrap.Utility
             }
         }
 
+        /// <summary>
+        /// Panels are frosted "liquid glass": a translucent diagonal sheen over
+        /// the panel colour, from a lighter top-left to a slightly deeper
+        /// bottom-right, at the theme's panel opacity. At full opacity it is
+        /// the familiar solid panel; lowering the opacity lets the window's
+        /// background (image, gradient or Mica) show through the cards.
+        /// </summary>
         private static void PaintPanelBrush(LauncherTheme? theme)
         {
             var resources = Application.Current?.Resources;
             if (resources is null) return;
 
-            if (ParseColour(theme?.PanelColor) is not Color panel)
+            bool light = App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Light;
+            Color panel = ParseColour(theme?.PanelColor)
+                ?? (light ? Color.FromRgb(0xF9, 0xF9, 0xF9) : Color.FromRgb(0x20, 0x20, 0x20));
+            double opacity = Math.Clamp(theme?.PanelOpacity ?? 1, 0, 1);
+
+            resources["ApplicationBackgroundBrush"] = GlassBrush(panel, opacity);
+            resources["SolidBackgroundFillColorBaseBrush"] = GlassBrush(panel, opacity);
+            resources["SolidBackgroundFillColorSecondaryBrush"] = GlassBrush(Lighten(panel, 0.06), opacity);
+        }
+
+        private static Brush GlassBrush(Color colour, double opacity)
+        {
+            byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255), 0, 255);
+            Color WithAlpha(Color c) => Color.FromArgb(alpha, c.R, c.G, c.B);
+
+            var brush = new LinearGradientBrush
             {
-                resources.Remove("ApplicationBackgroundBrush");
-                resources.Remove("SolidBackgroundFillColorBaseBrush");
-                resources.Remove("SolidBackgroundFillColorSecondaryBrush");
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                MappingMode = BrushMappingMode.RelativeToBoundingBox
+            };
+            brush.GradientStops.Add(new GradientStop(WithAlpha(Lighten(colour, 0.10)), 0));
+            brush.GradientStops.Add(new GradientStop(WithAlpha(colour), 0.45));
+            brush.GradientStops.Add(new GradientStop(WithAlpha(Darken(colour, 0.05)), 1));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Color Darken(Color colour, double amount) => Color.FromRgb(
+            (byte)Math.Max(0, colour.R - 255 * amount),
+            (byte)Math.Max(0, colour.G - 255 * amount),
+            (byte)Math.Max(0, colour.B - 255 * amount));
+
+        /// <summary>Custom text colour, with secondary/tertiary shades derived
+        /// from it as translucent versions, like the stock text brushes.</summary>
+        private static void PaintTextBrush(LauncherTheme? theme)
+        {
+            var resources = Application.Current?.Resources;
+            if (resources is null) return;
+
+            if (ParseColour(theme?.TextColor) is not Color text)
+            {
+                resources.Remove("TextFillColorPrimaryBrush");
+                resources.Remove("TextFillColorSecondaryBrush");
+                resources.Remove("TextFillColorTertiaryBrush");
                 return;
             }
 
-            resources["ApplicationBackgroundBrush"] = Solid(panel);
-            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel);
-            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06));
+            resources["TextFillColorPrimaryBrush"] = Solid(text);
+            resources["TextFillColorSecondaryBrush"] = Solid(text, 0.75);
+            resources["TextFillColorTertiaryBrush"] = Solid(text, 0.55);
         }
 
         private static Color Lighten(Color colour, double amount) => Color.FromRgb(
@@ -422,17 +471,17 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>
-        /// A gradient the way image editors draw one: a straight, even ramp from
-        /// the first colour to the second along the chosen angle — white fading
-        /// down into blue, grey into black — with no noise layer on top.
+        /// A gradient that grows out of the middle: the first colour sits in
+        /// the centre of the window and blends into the second colour towards
+        /// both edges along the chosen angle — like the glow in the middle of
+        /// the reference pictures, rather than a ramp that starts at one edge.
         ///
-        /// The old brush wrapped the ramp in a tiled DrawingBrush with a random
-        /// noise tile stretched over it, which is why it never looked like the
-        /// reference pictures. This builds the ramp directly, interpolating in
-        /// linear light through several intermediate stops so the middle of the
-        /// ramp stays bright and the steps stay invisible on 8-bit displays.
-        /// Angle is measured clockwise from "to the right": 90 points down,
-        /// 180 points left, 0/360 points right.
+        /// The ramp is built directly (an earlier version wrapped it in a
+        /// tiled noise DrawingBrush, which never looked like a gradient) and
+        /// interpolated in linear light through several intermediate stops so
+        /// the middle stays bright and the steps stay invisible on 8-bit
+        /// displays. Angle is measured clockwise from "to the right": 90
+        /// points down, 180 points left, 0/360 points right.
         /// </summary>
         private static LinearGradientBrush Gradient(Color start, Color end, double angle, double opacity = 1)
         {
@@ -448,11 +497,18 @@ namespace Bloxstrap.Utility
                 ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation
             };
 
-            const int stops = 8;
-            for (int i = 0; i <= stops; i++)
+            // Symmetric about the centre: end colour at both edges, first
+            // colour in the middle, even ramps in between.
+            const int halfStops = 4;
+            for (int i = 0; i <= halfStops; i++)
             {
-                double offset = (double)i / stops;
-                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(start, end, offset), offset));
+                double offset = (double)i / halfStops * 0.5;
+                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(end, start, offset * 2), offset));
+            }
+            for (int i = 1; i <= halfStops; i++)
+            {
+                double offset = 0.5 + (double)i / halfStops * 0.5;
+                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(start, end, (offset - 0.5) * 2), offset));
             }
 
             brush.Opacity = Math.Clamp(opacity, 0, 1);
@@ -519,6 +575,8 @@ namespace Bloxstrap.Utility
             App.Settings.Prop.Theme.GetFinal(),
             theme?.AccentColor ?? "",
             theme?.PanelColor ?? "",
+            (theme?.PanelOpacity ?? 1).ToString("0.###", CultureInfo.InvariantCulture),
+            theme?.TextColor ?? "",
             theme?.FontPath ?? "",
             theme?.FontFamily ?? "",
             theme?.IconPath ?? "");
@@ -554,8 +612,6 @@ namespace Bloxstrap.Utility
 
                     wpfWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
                 }
-
-                window.InvalidateVisual();
             }
         }
 
@@ -899,8 +955,15 @@ namespace Bloxstrap.Utility
             var portable = theme.Clone();
             portable.BackgroundData = ReadBase64(theme.BackgroundImage);
             portable.IconData = ReadBase64(theme.IconPath);
-            portable.FontData = ReadBase64(theme.FontPath);
+            // The font travels with the theme even when it is an installed
+            // system font the user merely picked from the list: resolve its
+            // file so the recipient's PC does not need it installed.
+            portable.FontData = ReadBase64(theme.FontPath)
+                ?? ReadBase64(ResolveInstalledFontPath(theme.FontFamily));
             portable.ThemeSongData = ReadBase64(theme.ThemeSongPath);
+            portable.ThemeSongFileName = theme.ThemeSongPath is null
+                ? null
+                : theme.ThemeSongFileName ?? Path.GetFileName(theme.ThemeSongPath);
             portable.ThemeSongExtension = theme.ThemeSongPath is null ? null : Path.GetExtension(theme.ThemeSongPath);
             portable.BackgroundImage = portable.IconPath = portable.FontPath = portable.ThemeSongPath = null;
 
@@ -971,6 +1034,7 @@ namespace Bloxstrap.Utility
             theme.BackgroundGradientAngle = Math.Clamp(theme.BackgroundGradientAngle, 0, 360);
             theme.BackgroundFocusX = Math.Clamp(theme.BackgroundFocusX, 0, 1);
             theme.BackgroundFocusY = Math.Clamp(theme.BackgroundFocusY, 0, 1);
+            theme.PanelOpacity = Math.Clamp(theme.PanelOpacity, 0, 1);
             theme.BackgroundZoom = Math.Clamp(theme.BackgroundZoom <= 0 ? 1 : theme.BackgroundZoom, 0.05, 8);
             if (!String.Equals(theme.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase))
                 theme.BackgroundFit = "Cover";
@@ -981,13 +1045,13 @@ namespace Bloxstrap.Utility
             theme.BackgroundImage = WriteAsset(directory, "background", theme.BackgroundData);
             theme.IconPath = WriteAsset(directory, "icon", theme.IconData);
             theme.FontPath = WriteAsset(directory, "font", theme.FontData);
-            theme.ThemeSongPath = WriteAsset(directory, "song", theme.ThemeSongData, theme.ThemeSongExtension);
+            theme.ThemeSongPath = WriteAsset(directory, "song", theme.ThemeSongData, theme.ThemeSongExtension, theme.ThemeSongFileName);
             theme.BackgroundData = theme.IconData = theme.FontData = theme.ThemeSongData = null;
 
             return theme;
         }
 
-        private static string? WriteAsset(string directory, string prefix, string? base64, string? requestedExtension = null)
+        private static string? WriteAsset(string directory, string prefix, string? base64, string? requestedExtension = null, string? preferredFileName = null)
         {
             if (String.IsNullOrWhiteSpace(base64)) return null;
 
@@ -1009,7 +1073,19 @@ namespace Bloxstrap.Utility
                 _ => GuessImageExtension(bytes)
             };
 
-            string path = Path.Combine(directory, prefix + extension);
+            string fileName = prefix + extension;
+            if (!String.IsNullOrWhiteSpace(preferredFileName))
+            {
+                // Keep the asset's real name (a theme song shows as the file
+                // the user picked, not "song.mp3"), sanitized for disk.
+                var cleaned = new string(preferredFileName.Select(c =>
+                    Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
+                if (cleaned.Length > extension.Length
+                    && String.Equals(Path.GetExtension(cleaned), extension, StringComparison.OrdinalIgnoreCase))
+                    fileName = cleaned;
+            }
+
+            string path = Path.Combine(directory, fileName);
             File.WriteAllBytes(path, bytes);
             return File.Exists(path) ? path : null;
         }
@@ -1040,6 +1116,103 @@ namespace Bloxstrap.Utility
             }
             catch (InvalidDataException) { throw; }
             catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// Installed font families mapped to their files, from the Windows
+        /// font registry. Picking a font from the list can then store the
+        /// actual file with the theme, instead of only a family name that
+        /// another PC may not have.
+        /// </summary>
+        public static IReadOnlyDictionary<string, string> InstalledFontFiles()
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                string fontsDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
+                using var key = Registry.LocalMachine.OpenSubKey(
+                    @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
+                if (key is null) return map;
+
+                foreach (string valueName in key.GetValueNames())
+                {
+                    if (key.GetValue(valueName) is not string file || file.Length == 0)
+                        continue;
+
+                    string family = valueName;
+                    int paren = family.IndexOf(" (", StringComparison.Ordinal);
+                    if (paren > 0)
+                        family = family[..paren].Trim();
+
+                    if (family.Length == 0)
+                        continue;
+
+                    string path = Path.IsPathFullyQualified(file) ? file : Path.Combine(fontsDirectory, file);
+
+                    // The plain family entry wins over its Bold/Italic variants.
+                    if (!map.ContainsKey(family)
+                        || valueName.Equals(family + " (TrueType)", StringComparison.OrdinalIgnoreCase))
+                        map[family] = path;
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::InstalledFontFiles", ex.Message);
+            }
+
+            return map;
+        }
+
+        /// <summary>Finds the file for an installed font family, or null.</summary>
+        public static string? ResolveInstalledFontPath(string? familyName)
+        {
+            if (String.IsNullOrWhiteSpace(familyName))
+                return null;
+
+            var map = InstalledFontFiles();
+            if (map.TryGetValue(familyName, out string? direct) && File.Exists(direct))
+                return direct;
+
+            // Registry names can carry style suffixes; take the closest family.
+            var candidate = map
+                .Where(x => x.Key.StartsWith(familyName, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(x => x.Key.Length)
+                .FirstOrDefault();
+            if (candidate.Value is not null && File.Exists(candidate.Value))
+                return candidate.Value;
+
+            // Last resort: ask WPF about the files in the Fonts folder directly.
+            try
+            {
+                string fontsDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
+                var directory = new Uri(fontsDirectory + Path.DirectorySeparatorChar);
+
+                foreach (string file in Directory.GetFiles(fontsDirectory))
+                {
+                    if (!new[] { ".ttf", ".otf", ".ttc" }.Contains(Path.GetExtension(file).ToLowerInvariant()))
+                        continue;
+
+                    try
+                    {
+                        foreach (var family in Fonts.GetFontFamilies(directory, Path.GetFileName(file)))
+                        {
+                            if (family.Source.Equals(familyName, StringComparison.OrdinalIgnoreCase)
+                                || family.FamilyNames.Values.Any(n => n.Equals(familyName, StringComparison.OrdinalIgnoreCase)))
+                                return file;
+                        }
+                    }
+                    catch (Exception) { /* One unreadable font file must not stop the search. */ }
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::ResolveInstalledFontPath", ex.Message);
+            }
+
+            return null;
         }
 
         private sealed class LoopingAudioReader : WaveStream

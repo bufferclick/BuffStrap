@@ -19,6 +19,11 @@ namespace Bloxstrap.Models.Persistable
 
         /// <summary>Background of settings panels and dialogs.</summary>
         public string? PanelColor { get; set; }
+        /// <summary>Panel opacity (0 = fully transparent "liquid glass", 1 = solid).</summary>
+        public double PanelOpacity { get; set; } = 1;
+
+        /// <summary>Primary text colour; empty keeps the light/dark default.</summary>
+        public string? TextColor { get; set; }
 
         /// <summary>Optional two-stop backdrop gradient, used when no image is selected.</summary>
         public string? BackgroundStartColor { get; set; }
@@ -37,6 +42,8 @@ namespace Bloxstrap.Models.Persistable
         public double BackgroundOpacity { get; set; } = 0.35;
         /// <summary>Optional looping soundtrack selected for this theme.</summary>
         public string? ThemeSongPath { get; set; }
+        /// <summary>The song's original file name, shown in the editor and kept on export.</summary>
+        public string? ThemeSongFileName { get; set; }
         public string? ThemeSongExtension { get; set; }
         public string? ThemeSongData { get; set; }
         public string? IconPath { get; set; }
