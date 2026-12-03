@@ -69,11 +69,6 @@ namespace Bloxstrap.Models.Persistable
         };
         public bool EnableWindowManipulation { get; set; } = false;
         public bool FakeBorderlessFullscreen { get; set; } = false;
-        // Built-in stretch resolution: sizes the Roblox window only (for
-        // example 1080x1080); the Windows display resolution never changes.
-        public bool EnableStretchResolution { get; set; } = false;
-        public int StretchResolutionWidth { get; set; } = 1080;
-        public int StretchResolutionHeight { get; set; } = 1080;
         public bool EnableActivityTracking { get; set; } = true;
         public bool UseDiscordRichPresence { get; set; } = true;
         public DiscordRPCStatusDisplay RichPresenceStatusDisplayType { get; set; } = DiscordRPCStatusDisplay.Name;

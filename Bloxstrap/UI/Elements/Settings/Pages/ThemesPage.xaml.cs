@@ -49,8 +49,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             Text
         }
 
-        private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-
         private LauncherTheme _draft = ThemeManager.Find(App.Settings.Prop.ActiveThemeName)?.Clone() ?? ThemeManager.Default.Clone();
         private List<FontChoice> _fonts = new();
         private ColourTarget _colourTarget = ColourTarget.Accent;
@@ -61,13 +59,18 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
         private string? _savedName;
 
+        /// <summary>True when the row is the theme the editor's draft belongs to.</summary>
+        private bool IsEditing(ThemeEntry? entry) =>
+            entry is not null &&
+            (_isPreset
+                ? entry.IsPreset && entry.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase)
+                : _savedName is not null && entry.Name.Equals(_savedName, StringComparison.OrdinalIgnoreCase));
+
         public ThemesPage()
         {
             InitializeComponent();
 
             Loaded += (_, _) => RefreshAll();
-            Unloaded += (_, _) => FlushPendingSave();
-            _saveTimer.Tick += (_, _) => Persist();
         }
 
         // ------------------------------------------------------------- list
@@ -132,11 +135,18 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             if (_loading || ThemeList.SelectedItem is not ThemeEntry entry) return;
 
-            // Anything pending belongs to the theme being left behind. Save it
-            // first: stopping the timer and swapping the draft used to throw
-            // away the last edit (a font pick, most visibly) without a word.
-            FlushPendingSave();
+            // If the row being opened is not the draft on screen, an edit is
+            // still waiting to be written for the theme being left: save it
+            // first, so nothing is silently lost when coming back.
+            if (!IsEditing(entry))
+                Persist();
 
+            Open(entry);
+        }
+
+        /// <summary>Opens one theme in the editor and applies it at once.</summary>
+        private void Open(ThemeEntry entry)
+        {
             _isPreset = entry.IsPreset;
             _savedName = entry.IsPreset ? null : entry.Name;
 
@@ -231,6 +241,10 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                 return;
             }
 
+            // The row in the list still carries the theme's name from before
+            // this save; remember it so the row can be found again below.
+            string rowName = _savedName!;
+
             string desired = NameBox.Text.Trim();
             if (desired.Length == 0)
                 desired = _savedName;
@@ -260,27 +274,37 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             NameHint.Visibility = Visibility.Collapsed;
 
             _draft.Name = _savedName!;
-            ThemeManager.Store(_draft.Clone());
+            var stored = _draft.Clone();
+            ThemeManager.Store(stored);
             if (!String.Equals(NameBox.Text.Trim(), _savedName, StringComparison.Ordinal))
                 NameBox.Text = _savedName!;
             NameHint.Visibility = Visibility.Collapsed;
 
-            // Update the visible row without rebinding the whole ListBox. Rebinding
-            // during a name edit discarded selection/focus and caused the white flash.
-            if (ThemeList.SelectedItem is ThemeEntry selected)
+            // Point the row at the copy that was just stored. Store() swaps
+            // the object in the settings list, so a row left pointing at the
+            // old object resurrects the pre-edit values (glass, gradient,
+            // font…) the next time the theme is opened — which is exactly
+            // how edits used to "not save" when switching themes.
+            // The row is found by its old name, not by the current selection:
+            // when Persist() runs as part of a theme switch, the selection
+            // already shows the theme being opened, not the one being saved.
+            if (ThemeList.ItemsSource is List<ThemeEntry> shown)
             {
-                selected.Name = _savedName!;
-                ThemeList.Items.Refresh();
+                int index = shown.FindIndex(x => x.Name.Equals(rowName, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                {
+                    shown[index].Name = _savedName!;
+                    shown[index].Theme = stored;
+                }
             }
+
+            ThemeList.Items.Refresh();
         }
 
         private void NameBox_LostFocus(object sender, RoutedEventArgs e)
         {
             if (!_loading && !_isPreset)
-            {
-                _saveTimer.Stop();
                 Persist();
-            }
         }
 
         private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -290,10 +314,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.Name = NameBox.Text.Trim();
 
             if (_savedName is not null)
-            {
-                _saveTimer.Stop();
-                _saveTimer.Start();
-            }
+                Persist();
         }
 
         private void Opacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -374,12 +395,11 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
         private void New_Click(object sender, RoutedEventArgs e)
         {
-            _saveTimer.Stop();
             _isPreset = false;
 
-            // Starts from what is on screen, so pressing New theme never changes
-            // the look the owner just set up.
-            _draft = _draft.Clone();
+            // Always the built-in defaults: "New theme" must create a fresh
+            // theme, not a copy of whichever theme is currently open.
+            _draft = ThemeManager.Default.Clone();
             _draft.Name = NextName();
 
             if (!ThemeManager.Store(_draft.Clone()))
@@ -479,19 +499,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             QueueSave();
         }
 
+        /// <summary>
+        /// Saves the draft into its theme right away. There is deliberately
+        /// no debounce timer: edits used to be able to fall into the gap
+        /// between "applied on screen" and "written to the theme", and a
+        /// theme switch in that gap silently discarded them.
+        /// </summary>
         private void QueueSave()
         {
             if (_isPreset) return;
 
-            _saveTimer.Stop();
-            _saveTimer.Start();
-        }
-
-        /// <summary>Writes any debounced edit now, instead of losing it.</summary>
-        private void FlushPendingSave()
-        {
-            if (!_saveTimer.IsEnabled) return;
-            _saveTimer.Stop();
             Persist();
         }
 
@@ -777,7 +794,6 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (Frontend.ShowMessageBox($"Delete \"{entry.Name}\"?", MessageBoxImage.Question, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
                 return;
 
-            _saveTimer.Stop();
             ThemeManager.Delete(entry.Theme);
 
             _draft = ThemeManager.Default.Clone();

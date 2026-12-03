@@ -59,50 +59,6 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
         public ICommand OpenModsFolderCommand => new RelayCommand(OpenModsFolder);
 
-        // ------------------------------------------------ stretch resolution
-
-        public bool EnableStretchResolution
-        {
-            get => App.Settings.Prop.EnableStretchResolution;
-            set
-            {
-                App.Settings.Prop.EnableStretchResolution = value;
-                OnPropertyChanged(nameof(EnableStretchResolution));
-            }
-        }
-
-        public string StretchResolutionWidthText
-        {
-            get => App.Settings.Prop.StretchResolutionWidth.ToString();
-            set
-            {
-                if (int.TryParse(value, out int parsed))
-                    App.Settings.Prop.StretchResolutionWidth = Math.Clamp(parsed, 200, 7680);
-                OnPropertyChanged(nameof(StretchResolutionWidthText));
-            }
-        }
-
-        public string StretchResolutionHeightText
-        {
-            get => App.Settings.Prop.StretchResolutionHeight.ToString();
-            set
-            {
-                if (int.TryParse(value, out int parsed))
-                    App.Settings.Prop.StretchResolutionHeight = Math.Clamp(parsed, 200, 7680);
-                OnPropertyChanged(nameof(StretchResolutionHeightText));
-            }
-        }
-
-        public void ApplyStretchPreset(int width, int height)
-        {
-            App.Settings.Prop.StretchResolutionWidth = width;
-            App.Settings.Prop.StretchResolutionHeight = height;
-            App.Settings.Prop.EnableStretchResolution = true;
-            OnPropertyChanged(nameof(StretchResolutionWidthText));
-            OnPropertyChanged(nameof(StretchResolutionHeightText));
-            OnPropertyChanged(nameof(EnableStretchResolution));
-        }
-
         public Visibility ChooseCustomFontVisibility => !String.IsNullOrEmpty(TextFontTask.NewState) ? Visibility.Collapsed : Visibility.Visible;
 
         public Visibility DeleteCustomFontVisibility => !String.IsNullOrEmpty(TextFontTask.NewState) ? Visibility.Visible : Visibility.Collapsed;

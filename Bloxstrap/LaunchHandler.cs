@@ -2,6 +2,7 @@ using System.Windows;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 using Bloxstrap.UI.Elements.Dialogs;
 using Bloxstrap.Integrations;
@@ -207,7 +208,7 @@ namespace Bloxstrap
         {
             const string LOG_IDENT = "LaunchHandler::LaunchSettings";
 
-            using var interlock = new InterProcessLock("Settings");
+            using var interlock = AcquireSettingsLock(LOG_IDENT);
 
             if (interlock.IsAcquired)
             {
@@ -222,14 +223,57 @@ namespace Bloxstrap
             {
                 App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
 
-                var process = Utilities.GetProcessesSafe().Where(x => x.MainWindowTitle == Strings.Menu_Title).FirstOrDefault();
+                // Raise the existing window: restore it first if it is
+                // minimized (SetForegroundWindow alone leaves a minimized
+                // window in the taskbar, which also reads as "won't open").
+                var process = FindSettingsWindow();
 
                 if (process is not null)
-                    PInvoke.SetForegroundWindow((HWND)process.MainWindowHandle);
+                {
+                    var handle = (HWND)process.MainWindowHandle;
+                    PInvoke.ShowWindow(handle, SHOW_WINDOW_CMD.SW_RESTORE);
+                    PInvoke.SetForegroundWindow(handle);
+                }
+                else
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "Existing instance holds the settings lock but has no window to raise");
+                }
 
                 App.Terminate();
             }
         }
+
+        /// <summary>
+        /// Takes the settings lock, patiently when the previous instance is
+        /// on its way out. That instance holds the mutex for the whole
+        /// ShowDialog() — including its close teardown, when the window is
+        /// already gone but the process is still stopping music and theme
+        /// work. A relaunch in that gap used to find no lock and no window
+        /// and terminate without a trace: BuffStrap looked like it would not
+        /// open again after being closed. When an existing window can be
+        /// raised instead, this returns at once.
+        /// </summary>
+        private static InterProcessLock AcquireSettingsLock(string logIdent)
+        {
+            var interlock = new InterProcessLock("Settings");
+
+            if (interlock.IsAcquired || FindSettingsWindow() is not null)
+                return interlock;
+
+            App.Logger.WriteLine(logIdent, "Previous instance is still closing; waiting for it to finish");
+
+            interlock.Dispose();
+            return new InterProcessLock("Settings", TimeSpan.FromSeconds(15));
+        }
+
+        /// <summary>The running instance's settings window, if it has one.</summary>
+        private static Process? FindSettingsWindow() =>
+            Utilities.GetProcessesSafe()
+                .Where(x => x.MainWindowHandle != IntPtr.Zero)
+                .FirstOrDefault(x => x.MainWindowTitle == Strings.Menu_Title)
+            ?? Utilities.GetProcessesSafe()
+                .Where(x => x.ProcessName == App.ProjectName && x.MainWindowHandle != IntPtr.Zero)
+                .FirstOrDefault();
 
         public static void LaunchMenu()
         {

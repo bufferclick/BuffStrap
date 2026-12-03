@@ -152,8 +152,8 @@ internal static class Program
 
             Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
 
-            // The gradient grows out of the middle: first colour in the
-            // centre, second colour at both edges.
+            // The gradient is exactly two colours: first colour at one end,
+            // second colour at the other, nothing in between.
             var gradientTheme = new Bloxstrap.Models.Persistable.LauncherTheme
             {
                 Name = "Gradient theme", AccentColor = "#112233",
@@ -161,22 +161,22 @@ internal static class Program
             };
             Bloxstrap.Utility.ThemeManager.PreviewBrushes(gradientTheme);
             var gradientBrush = (LinearGradientBrush)Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush;
-            Assert(gradientBrush.GradientStops.Count == 9
-                && gradientBrush.GradientStops[4].Color == (Color)ColorConverter.ConvertFromString("#FF0000")
-                && gradientBrush.GradientStops[0].Color == (Color)ColorConverter.ConvertFromString("#0000FF")
-                && gradientBrush.GradientStops[8].Color == (Color)ColorConverter.ConvertFromString("#0000FF"),
-                "The background gradient did not grow out of the middle.");
+            Assert(gradientBrush.GradientStops.Count == 2
+                && gradientBrush.GradientStops[0].Color == (Color)ColorConverter.ConvertFromString("#FF0000")
+                && gradientBrush.GradientStops[1].Color == (Color)ColorConverter.ConvertFromString("#0000FF"),
+                "The background gradient is not a plain two-colour ramp.");
 
-            // Panels are frosted glass at the theme's opacity, text takes the
-            // theme's colour.
+            // Panels are flat frosted glass at the theme's opacity (no sheen
+            // stripes), text takes the theme's colour.
             var glassTheme = new Bloxstrap.Models.Persistable.LauncherTheme
             {
                 Name = "Glass theme", AccentColor = "#112233", PanelColor = "#202020",
                 PanelOpacity = 0.5, TextColor = "#FF0000"
             };
             Bloxstrap.Utility.ThemeManager.ApplyBrushes(glassTheme);
-            var panelBrush = (LinearGradientBrush)Application.Current.Resources["ApplicationBackgroundBrush"];
-            Assert(panelBrush.GradientStops[1].Color.A == 128, "Panel glass did not apply the panel opacity.");
+            var panelBrush = (SolidColorBrush)Application.Current.Resources["ApplicationBackgroundBrush"];
+            Assert(panelBrush.Color.A == 128 && panelBrush.Color.R == 0x20 && panelBrush.Color.G == 0x20 && panelBrush.Color.B == 0x20,
+                "Panel glass did not apply the panel opacity as a flat colour.");
             Assert(((SolidColorBrush)Application.Current.Resources["TextFillColorPrimaryBrush"]).Color
                 == (Color)ColorConverter.ConvertFromString("#FF0000"), "The text colour was not applied.");
 

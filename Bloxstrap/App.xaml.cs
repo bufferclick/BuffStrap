@@ -183,9 +183,20 @@ namespace Bloxstrap
         {
             int exitCodeNum = (int)exitCode;
 
-            // Stop the animated background and the playlist before the UI goes away.
-            Utility.ThemeManager.Shutdown();
-            Utility.MusicPlayer.Stop();
+            try
+            {
+                // Stop the animated background and the playlist before the UI goes away.
+                Utility.ThemeManager.Shutdown();
+                Utility.MusicPlayer.Stop();
+            }
+            catch (Exception ex)
+            {
+                // Cleanup must never be able to keep the app alive: if it
+                // throws here, the window is already closed and, with
+                // OnExplicitShutdown, the process would linger invisibly
+                // (and hold the settings mutex) instead of exiting.
+                Logger.WriteLine("App::SoftTerminate", $"Cleanup failed, shutting down anyway: {ex.Message}");
+            }
 
             Logger.WriteLine("App::SoftTerminate", $"Terminating with exit code {exitCodeNum} ({exitCode})");
 

@@ -55,7 +55,7 @@ namespace Bloxstrap
             if (_watcherData is null)
                 throw new Exception("Watcher data is invalid");
 
-            if ((App.Settings.Prop.EnableWindowManipulation || App.Settings.Prop.EnableStretchResolution) && _watcherData.Handle != 0)
+            if (App.Settings.Prop.EnableWindowManipulation && _watcherData.Handle != 0)
                 WindowManipulation = new(_watcherData.Handle, _watcherData.ProcessId);
 
             if (App.Settings.Prop.EnableActivityTracking)
@@ -127,9 +127,6 @@ namespace Bloxstrap
 
             while (Utilities.GetProcessesSafe().Any(x => x.Id == _watcherData.ProcessId))
             {
-                // Stretch resolution is enforced, not applied once: the client
-                // resizes (or fullscreens) while loading, after Start() ran.
-                WindowManipulation?.MaintainStretchResolution();
                 await Task.Delay(1000);
             }
 

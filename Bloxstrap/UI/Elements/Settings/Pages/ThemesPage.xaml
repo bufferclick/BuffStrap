@@ -22,6 +22,26 @@
                 <ListBox x:Name="ThemeList" Height="360" Margin="0,7,0,0" Background="Transparent"
                          BorderThickness="0" SelectionChanged="ThemeList_SelectionChanged"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Themes">
+                    <!-- No selection highlight at all: the WPF-UI selected-item
+                         visual kept flashing whenever a theme was applied. The
+                         editor on the right shows which theme is open. -->
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Padding" Value="8,5" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Grid HorizontalAlignment="Stretch" Margin="0,1">

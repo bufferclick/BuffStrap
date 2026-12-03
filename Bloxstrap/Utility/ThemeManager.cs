@@ -394,11 +394,10 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>
-        /// Panels are frosted "liquid glass": a translucent diagonal sheen over
-        /// the panel colour, from a lighter top-left to a slightly deeper
-        /// bottom-right, at the theme's panel opacity. At full opacity it is
-        /// the familiar solid panel; lowering the opacity lets the window's
-        /// background (image, gradient or Mica) show through the cards.
+        /// Panels are frosted "liquid glass": the flat panel colour at the
+        /// theme's panel opacity. At full opacity it is the familiar solid
+        /// panel; lowering the opacity lets the window's background (image,
+        /// gradient or Mica) show through the cards.
         /// </summary>
         private static void PaintPanelBrush(LauncherTheme? theme)
         {
@@ -415,28 +414,20 @@ namespace Bloxstrap.Utility
             resources["SolidBackgroundFillColorSecondaryBrush"] = GlassBrush(Lighten(panel, 0.06), opacity);
         }
 
+        /// <summary>
+        /// One flat translucent colour. The old build layered a lightened /
+        /// plain / darkened diagonal ramp over every panel, which read as
+        /// stripes across the glass; the frosted look comes from the
+        /// transparency itself, not from a sheen drawn on top of it.
+        /// </summary>
         private static Brush GlassBrush(Color colour, double opacity)
         {
             byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255), 0, 255);
-            Color WithAlpha(Color c) => Color.FromArgb(alpha, c.R, c.G, c.B);
 
-            var brush = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1),
-                MappingMode = BrushMappingMode.RelativeToBoundingBox
-            };
-            brush.GradientStops.Add(new GradientStop(WithAlpha(Lighten(colour, 0.10)), 0));
-            brush.GradientStops.Add(new GradientStop(WithAlpha(colour), 0.45));
-            brush.GradientStops.Add(new GradientStop(WithAlpha(Darken(colour, 0.05)), 1));
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, colour.R, colour.G, colour.B));
             brush.Freeze();
             return brush;
         }
-
-        private static Color Darken(Color colour, double amount) => Color.FromRgb(
-            (byte)Math.Max(0, colour.R - 255 * amount),
-            (byte)Math.Max(0, colour.G - 255 * amount),
-            (byte)Math.Max(0, colour.B - 255 * amount));
 
         /// <summary>Custom text colour, with secondary/tertiary shades derived
         /// from it as translucent versions, like the stock text brushes.</summary>
@@ -471,17 +462,15 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>
-        /// A gradient that grows out of the middle: the first colour sits in
-        /// the centre of the window and blends into the second colour towards
-        /// both edges along the chosen angle — like the glow in the middle of
-        /// the reference pictures, rather than a ramp that starts at one edge.
-        ///
-        /// The ramp is built directly (an earlier version wrapped it in a
-        /// tiled noise DrawingBrush, which never looked like a gradient) and
-        /// interpolated in linear light through several intermediate stops so
-        /// the middle stays bright and the steps stay invisible on 8-bit
-        /// displays. Angle is measured clockwise from "to the right": 90
-        /// points down, 180 points left, 0/360 points right.
+        /// Exactly two colours: the first at one end of the window, the
+        /// second at the other, one straight ramp between them along the
+        /// chosen angle. (An earlier build mirrored the ramp about the
+        /// centre — first colour in the middle, second at both edges —
+        /// which read as three colours; the owner asked for two.)
+        /// Interpolation stays in linear light so the middle of the ramp
+        /// does not dip darker than either end. Angle is measured clockwise
+        /// from "to the right": 90 points down, 180 points left, 0/360
+        /// points right.
         /// </summary>
         private static LinearGradientBrush Gradient(Color start, Color end, double angle, double opacity = 1)
         {
@@ -497,45 +486,12 @@ namespace Bloxstrap.Utility
                 ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation
             };
 
-            // Symmetric about the centre: end colour at both edges, first
-            // colour in the middle, even ramps in between.
-            const int halfStops = 4;
-            for (int i = 0; i <= halfStops; i++)
-            {
-                double offset = (double)i / halfStops * 0.5;
-                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(end, start, offset * 2), offset));
-            }
-            for (int i = 1; i <= halfStops; i++)
-            {
-                double offset = 0.5 + (double)i / halfStops * 0.5;
-                brush.GradientStops.Add(new GradientStop(BlendInLinearLight(start, end, (offset - 0.5) * 2), offset));
-            }
+            brush.GradientStops.Add(new GradientStop(start, 0));
+            brush.GradientStops.Add(new GradientStop(end, 1));
 
             brush.Opacity = Math.Clamp(opacity, 0, 1);
             brush.Freeze();
             return brush;
-        }
-
-        /// <summary>Interpolates two colours in linear light, so a ramp through
-        /// the middle does not dip darker than either end.</summary>
-        private static Color BlendInLinearLight(Color a, Color b, double amount)
-        {
-            static double ToLinear(byte channel)
-            {
-                double srgb = channel / 255.0;
-                return srgb <= 0.04045 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
-            }
-
-            static byte ToSrgb(double linear)
-            {
-                double srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.Pow(linear, 1.0 / 2.4) - 0.055;
-                return (byte)Math.Clamp(Math.Round(srgb * 255), 0, 255);
-            }
-
-            return Color.FromRgb(
-                ToSrgb(ToLinear(a.R) + (ToLinear(b.R) - ToLinear(a.R)) * amount),
-                ToSrgb(ToLinear(a.G) + (ToLinear(b.G) - ToLinear(a.G)) * amount),
-                ToSrgb(ToLinear(a.B) + (ToLinear(b.B) - ToLinear(a.B)) * amount));
         }
 
         private static Color? ParseColour(string? hex)
