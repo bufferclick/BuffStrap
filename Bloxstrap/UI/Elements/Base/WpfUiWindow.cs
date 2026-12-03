@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -35,8 +35,7 @@ namespace Bloxstrap.UI.Elements.Base
         // happens when the light/dark mode actually changes.
         private static Enums.Theme? _appliedStyleMode;
 
-        // F11 fullscreen bookkeeping: the state the window returns to.
-        private bool _isFullscreen;
+        // F11 fullscreen bookkeeping: the resize mode to give back afterwards.
         private ResizeMode _resizeModeBeforeFullscreen = ResizeMode.CanResize;
 
         public WpfUiWindow()
@@ -227,13 +226,11 @@ namespace Bloxstrap.UI.Elements.Base
         {
             if (WindowState == System.Windows.WindowState.Maximized)
             {
-                _isFullscreen = false;
                 ResizeMode = _resizeModeBeforeFullscreen;
                 WindowState = System.Windows.WindowState.Normal;
                 return;
             }
 
-            _isFullscreen = true;
             _resizeModeBeforeFullscreen = ResizeMode;
 
             // A NoResize window (the launch menu) must still be able to grow.

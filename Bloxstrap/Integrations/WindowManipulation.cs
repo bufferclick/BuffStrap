@@ -12,6 +12,7 @@ namespace Bloxstrap.Integrations
         private WINEVENTPROC? _setTitleHook;
 
         private HWND _hWnd;
+        private readonly long _windowHandle;
         private uint _robloxPID;
 
         public WindowManipulation(long windowHandle, long robloxProcessId)
@@ -20,6 +21,7 @@ namespace Bloxstrap.Integrations
 
             App.Logger.WriteLine(LOG_IDENT, $"Got window handle as {windowHandle}");
             _hWnd = (HWND)(IntPtr)windowHandle; // amazing
+            _windowHandle = windowHandle;
             _robloxPID = (uint)robloxProcessId;
         }
 
@@ -84,10 +86,10 @@ namespace Bloxstrap.Integrations
 
             try
             {
-                if (_hWnd.Value == IntPtr.Zero)
+                if (_windowHandle == 0)
                     return;
 
-                Screen screen = Screen.FromHandle((IntPtr)_hWnd.Value) ?? Screen.PrimaryScreen!;
+                Screen screen = Screen.FromHandle((IntPtr)_windowHandle) ?? Screen.PrimaryScreen!;
                 Rectangle bounds = screen.Bounds;
 
                 if (!PInvoke.GetWindowRect(_hWnd, out RECT rect))
