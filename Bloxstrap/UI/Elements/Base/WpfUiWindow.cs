@@ -35,6 +35,14 @@ namespace Bloxstrap.UI.Elements.Base
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
         public bool EnableNativeResizeHitTesting { get; set; }
 
+        /// <summary>
+        /// Whether this window should own the animated theme GIF decoder.
+        /// Settings opts out so closing immediately after choosing a new GIF
+        /// cannot race GIF startup against the Settings-to-menu handoff. It
+        /// still displays the shared first frame; the launch menu animates it.
+        /// </summary>
+        protected virtual bool AnimateThemeBackground => true;
+
         private readonly IThemeService _themeService = new ThemeService();
 
         // The light/dark style dictionary currently merged into the app, shared
@@ -204,6 +212,7 @@ namespace Bloxstrap.UI.Elements.Base
                     // imageSource, like any static image.
                     bool animate = String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
                                    && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed
+                                   && AnimateThemeBackground
                                    && (_animatingWindow is null || ReferenceEquals(_animatingWindow, this));
 
                     if (animate)

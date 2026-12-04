@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -22,6 +22,13 @@ namespace Bloxstrap.UI.Elements.Settings
     /// </summary>
     public partial class MainWindow : INavigationWindow
     {
+        // Keep GIF decoding out of the settings window. A newly selected GIF
+        // can begin decoding while the user immediately presses Back; opening
+        // the launch menu then races the settings window's animation teardown.
+        // Settings still displays the decoded first frame, and the menu owns
+        // animation once it is opened.
+        protected override bool AnimateThemeBackground => false;
+
         private Models.Persistable.WindowState _state => App.State.Prop.SettingsWindow;
 
         /// <summary>True when the window was closed with "Back to main menu":
