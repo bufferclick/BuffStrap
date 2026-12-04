@@ -36,6 +36,13 @@ namespace Bloxstrap.UI.Elements.Base
         public bool EnableNativeResizeHitTesting { get; set; }
 
         /// <summary>
+        /// Prevents global theme edits from walking this window's visual tree
+        /// while it is inactive behind a modal window. The caller reapplies
+        /// the latest theme when the window becomes active again.
+        /// </summary>
+        public bool SuspendThemeRefresh { get; set; }
+
+        /// <summary>
         /// Whether this window should own the animated theme GIF decoder.
         /// Settings opts out so closing immediately after choosing a new GIF
         /// cannot race GIF startup against the Settings-to-menu handoff. It

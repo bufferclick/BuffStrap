@@ -610,14 +610,33 @@ namespace Bloxstrap.Utility
 
             foreach (Window window in windows)
             {
-                window.Resources["MainWindowBackgroundBrush"] = backdrop;
-
-                if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
+                if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow
+                    && wpfWindow.SuspendThemeRefresh)
                 {
-                    if (restyle && styleChanged)
-                        wpfWindow.ApplyTheme();
+                    // A modal child is using the dispatcher while its owner is
+                    // inactive. Avoid replacing that owner's image layer or
+                    // resources mid-edit; it will receive the latest theme on
+                    // resume.
+                    continue;
+                }
 
-                    wpfWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
+                try
+                {
+                    window.Resources["MainWindowBackgroundBrush"] = backdrop;
+
+                    if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow activeWindow)
+                    {
+                        if (restyle && styleChanged)
+                            activeWindow.ApplyTheme();
+
+                        activeWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // A single window's artwork/resource tree must not be able
+                    // to crash every other open BuffStrap window.
+                    App.Logger.WriteLine("ThemeManager::RefreshWindows", ex.ToString());
                 }
             }
         }

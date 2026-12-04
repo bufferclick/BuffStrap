@@ -297,6 +297,8 @@ namespace Bloxstrap
                     // default window-close action, then restore the existing
                     // menu and its animation after the modal child returns.
                     menu.CloseAction = NextAction.Terminate;
+                    menu.SuspendThemeRefresh = false;
+                    menu.ApplyTheme();
                     menu.SetThemeBackgroundAnimation(true);
                     menu.Activate();
                 }

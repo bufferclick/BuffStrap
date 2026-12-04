@@ -101,6 +101,9 @@ internal static class Program
                 "Choosing Settings closed or discarded the persistent menu window.");
             Assert(!(bool)animationPolicy.GetValue(menu)!,
                 "The persistent menu did not suspend GIF animation while Settings was active.");
+            Assert(menu.SuspendThemeRefresh,
+                "The persistent menu did not suspend visual-tree theme updates while Settings was active.");
+            menu.SuspendThemeRefresh = false;
             menu.SetThemeBackgroundAnimation(true);
             Assert((bool)animationPolicy.GetValue(menu)!,
                 "The persistent menu did not restore GIF animation after Settings returned.");

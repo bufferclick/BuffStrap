@@ -41,9 +41,11 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
                 if (closeAction == NextAction.LaunchSettings)
                 {
-                    // Keep this exact menu window alive underneath Settings.
-                    // Its GIF decoder is stopped while the modal child is open,
-                    // then restarted after Settings returns Back to menu.
+                    // Keep this exact menu window alive underneath Settings,
+                    // but suspend its visual-tree updates and GIF decoder while
+                    // the modal child edits the theme. Resume from current
+                    // ThemeManager state after Settings returns.
+                    SuspendThemeRefresh = true;
                     SetThemeBackgroundAnimation(false);
                     SettingsRequested?.Invoke(this, EventArgs.Empty);
                     return;
