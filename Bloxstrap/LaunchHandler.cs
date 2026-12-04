@@ -215,7 +215,7 @@ namespace Bloxstrap
         /// is created, and Back-to-menu is just a state transition.
         /// </summary>
         private static void RunMenuFlow(bool openSettingsFirst) =>
-            RunMenuFlow(openSettingsFirst, ShowLaunchMenuDialog, ShowSettingsWindow, ProcessNextAction);
+            RunMenuFlow(openSettingsFirst, ShowLaunchMenuDialog, ShowSettingsWindow, action => ProcessNextAction(action));
 
         /// <summary>
         /// Pure transition loop separated from WPF construction so menu →
