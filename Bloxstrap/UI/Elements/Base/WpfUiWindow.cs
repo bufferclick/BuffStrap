@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -162,7 +162,15 @@ namespace Bloxstrap.UI.Elements.Base
 
                 try
                 {
-                    if (String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
+                    // Only GIFs within the animation budget are animated:
+                    // animating decodes every frame, and an oversized GIF
+                    // costs gigabytes before the window is usable. Those
+                    // show their (bounded, off-thread decoded) first frame
+                    // through imageSource instead, like any static image.
+                    bool animate = String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
+                                   && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed;
+
+                    if (animate)
                     {
                         XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
                             System.Windows.Media.Animation.RepeatBehavior.Forever);
@@ -179,10 +187,12 @@ namespace Bloxstrap.UI.Elements.Base
                 }
             }
             else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource)
-                     && !String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
+                     && !(String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
+                          && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed))
             {
-                // Static files are decoded once off-thread and shared as a frozen
-                // bitmap. A GIF is handled by its animation behavior above.
+                // Static files (and oversized GIFs' first frames) are decoded
+                // once off-thread and shared as a frozen bitmap. An animated
+                // GIF is handled by its animation behavior above.
                 _themeBackgroundImage.Source = imageSource;
             }
 

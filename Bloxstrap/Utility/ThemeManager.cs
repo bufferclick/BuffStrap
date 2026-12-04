@@ -1,4 +1,4 @@
-﻿using Bloxstrap.Models.Persistable;
+using Bloxstrap.Models.Persistable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -182,6 +182,55 @@ namespace Bloxstrap.Utility
 
         public static string? BackgroundImagePath => _backgroundPath;
         public static BitmapSource? BackgroundImageSource => _backgroundSource;
+
+        private static string? _backgroundAnimationPath;
+
+        /// <summary>True when the current background is a GIF small enough to
+        /// animate. Oversized GIFs are shown as their first frame instead;
+        /// animating them decodes every frame and can cost gigabytes.</summary>
+        public static bool BackgroundAnimationAllowed =>
+            _backgroundPath is not null
+            && String.Equals(_backgroundPath, _backgroundAnimationPath, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Animation budget for a background GIF: at most 600 frames and at
+        /// most ~384 MB of decoded pixels (frames × logical size × 4). The
+        /// frame count is read from the file's headers; pixels are never
+        /// decoded just to make this decision.
+        /// </summary>
+        private static bool IsGifWithinAnimationBudget(string path)
+        {
+            const int MaxFrames = 600;
+            const long MaxDecodedBytes = 384L * 1024 * 1024;
+
+            try
+            {
+                Size size = GetImageLogicalSize(path);
+                if (size.Width <= 0 || size.Height <= 0)
+                    return false;
+
+                var decoder = BitmapDecoder.Create(
+                    new Uri(path, UriKind.Absolute),
+                    BitmapCreateOptions.DelayCreation,
+                    BitmapCacheOption.None);
+
+                int frames = decoder.Frames.Count;
+                long decodedBytes = (long)frames * (long)size.Width * (long)size.Height * 4;
+
+                if (frames <= MaxFrames && decodedBytes <= MaxDecodedBytes)
+                    return true;
+
+                App.Logger.WriteLine("ThemeManager::IsGifWithinAnimationBudget",
+                    $"{Path.GetFileName(path)}: {frames} frames at {(int)size.Width}x{(int)size.Height} " +
+                    $"would need ~{decodedBytes / (1024 * 1024)} MB decoded; showing the first frame instead.");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::IsGifWithinAnimationBudget", ex.Message);
+                return false;
+            }
+        }
         public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
         public static Enums.BackgroundFit BackgroundFitMode =>
             String.Equals(Active?.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase)
@@ -698,11 +747,22 @@ namespace Bloxstrap.Utility
                 // GIF animation is hosted by XamlAnimatedGif in a dedicated Image
                 // visual behind each window's content. Static images are decoded
                 // once off-thread and shared as a frozen bitmap.
-                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+                //
+                // Animating decodes every frame of the GIF, so a big imported
+                // GIF costs frames × width × height × 4 bytes before it shows
+                // a single pixel — testers saw BuffStrap at 4 GB and stuck
+                // before its window ever appeared. Oversized GIFs therefore
+                // fall through to the bounded static path below and show
+                // their first frame instead of animating.
+                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase)
+                    && IsGifWithinAnimationBudget(path))
                 {
+                    _backgroundAnimationPath = path;
                     RefreshWindows(restyle: false);
                     return;
                 }
+
+                _backgroundAnimationPath = null;
 
                 // The saved theme is applied during startup before any windows are
                 // constructed. Decode a bounded-size bitmap now so the first window
@@ -773,21 +833,19 @@ namespace Bloxstrap.Utility
         {
             try
             {
-                var decoder = BitmapDecoder.Create(
-                    new Uri(path, UriKind.Absolute),
-                    BitmapCreateOptions.IgnoreImageCache,
-                    BitmapCacheOption.OnLoad);
+                // Decode at backdrop size, never at the file's full
+                // resolution: the result sits dimmed behind every window,
+                // and a full-size frame of a large photo (or an oversized
+                // GIF's first frame) is hundreds of megabytes for nothing.
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.DecodePixelWidth = 1920;
+                image.UriSource = new Uri(path, UriKind.Absolute);
+                image.EndInit();
 
-                if (decoder.Frames.Count == 0)
-                    throw new InvalidDataException("The selected image contains no decodable frame.");
-
-                BitmapSource image = decoder.Frames[0];
                 if (!image.IsFrozen)
-                {
-                    if (!image.CanFreeze)
-                        throw new InvalidDataException("The selected image cannot be shared with the UI renderer.");
                     image.Freeze();
-                }
 
                 Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
@@ -816,6 +874,7 @@ namespace Bloxstrap.Utility
             _backgroundBrush = null;
             _backgroundSource = null;
             _backgroundPath = null;
+            _backgroundAnimationPath = null;
             StopThemeSong();
         }
 
