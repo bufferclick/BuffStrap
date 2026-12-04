@@ -35,6 +35,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
         private readonly Size _imageSize;
         private bool _loading = true;
         private bool _dragging;
+        private bool _isClosed;
         private double _aspect = 1000.0 / 580.0;
 
         public BackgroundFocusWindow(LauncherTheme theme, Action changed)
@@ -46,8 +47,8 @@ namespace Bloxstrap.UI.Elements.Dialogs
             InitializeComponent();
 
             PathText.Text = theme.BackgroundImage ?? "";
-            LoadImageInto(StageImage);
-            LoadImageInto(PreviewImage);
+            Closed += (_, _) => _isClosed = true;
+            LoadPreviewFrame();
 
             FitBox.SelectedIndex = String.Equals(theme.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             AspectBox.SelectedIndex = 0;
@@ -57,36 +58,60 @@ namespace Bloxstrap.UI.Elements.Dialogs
             UpdateEverything();
         }
 
-        private void LoadImageInto(Image image)
+        /// <summary>
+        /// Loads one bounded, frozen preview bitmap for both editor surfaces.
+        /// The old code attached an XamlAnimatedGif decoder to each image here,
+        /// in addition to the window background animator. A newly selected GIF
+        /// could therefore start three independent decoders before the user
+        /// pressed Back, bypassing the app-wide single-animation limit and
+        /// keeping the Settings-to-menu transition busy. GIF animation belongs
+        /// to the launch menu; the editor only needs a representative frame.
+        /// </summary>
+        private void LoadPreviewFrame()
         {
             string? path = _theme.BackgroundImage;
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
                 return;
 
-            try
+            var worker = new Thread(() =>
             {
-                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
-                {
-                    XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
-                        System.Windows.Media.Animation.RepeatBehavior.Forever);
-                    XamlAnimatedGif.AnimationBehavior.SetSourceUri(image, new Uri(path, UriKind.Absolute));
-                }
-                else
+                try
                 {
                     var bitmap = new BitmapImage();
                     bitmap.BeginInit();
                     bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.DecodePixelWidth = 1600;
                     bitmap.UriSource = new Uri(path, UriKind.Absolute);
                     bitmap.EndInit();
                     bitmap.Freeze();
-                    image.Source = bitmap;
+
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_isClosed)
+                            return;
+
+                        // Both controls share the same frozen image; neither
+                        // creates a second decoder or retains a separate copy.
+                        StageImage.Source = bitmap;
+                        PreviewImage.Source = bitmap;
+                    });
                 }
-            }
-            catch (Exception ex)
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine("BackgroundFocusWindow::LoadPreviewFrame", ex.Message);
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!_isClosed)
+                            ImageInfoText.Text = "This image could not be previewed, but it is still saved with the theme.";
+                    });
+                }
+            })
             {
-                App.Logger.WriteLine("BackgroundFocusWindow::LoadImageInto", ex.Message);
-                ImageInfoText.Text = "This image could not be previewed, but it is still saved with the theme.";
-            }
+                IsBackground = true,
+                Name = "BuffStrap background preview"
+            };
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
         }
 
         // ------------------------------------------------------------ state
