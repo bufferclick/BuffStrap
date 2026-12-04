@@ -98,6 +98,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                     </Grid>
                 </ItemsPanelTemplate>
@@ -114,7 +115,10 @@
             <StatusBarItem Grid.Column="3" Padding="0,0,4,0">
                 <ui:Button Content="{x:Static resources:Strings.Menu_Save}" Appearance="Primary" Command="{Binding SaveSettingsCommand, Mode=OneWay}" />
             </StatusBarItem>
-            <StatusBarItem Grid.Column="4" Padding="0,0,0,0">
+            <StatusBarItem Grid.Column="4" Padding="0,0,4,0">
+                <ui:Button Content="Back to main menu" Command="{Binding BackToMenuCommand, Mode=OneWay}" />
+            </StatusBarItem>
+            <StatusBarItem Grid.Column="5" Padding="0,0,0,0">
                 <ui:Button Content="{x:Static resources:Strings.Common_Close}" Command="{Binding CloseWindowCommand, Mode=OneWay}" />
             </StatusBarItem>
         </StatusBar>

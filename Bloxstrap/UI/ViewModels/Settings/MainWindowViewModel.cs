@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Input;
 using Bloxstrap.UI.Elements.About;
 using CommunityToolkit.Mvvm.Input;
@@ -16,9 +16,13 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
         public ICommand CloseWindowCommand => new RelayCommand(CloseWindow);
 
+        public ICommand BackToMenuCommand => new RelayCommand(BackToMenu);
+
         public EventHandler? RequestSaveNoticeEvent;
 
         public EventHandler? RequestCloseWindowEvent;
+
+        public EventHandler? RequestBackToMenuEvent;
 
         public bool GBSEnabled = App.GlobalSettings.Loaded;
 
@@ -44,6 +48,8 @@ namespace Bloxstrap.UI.ViewModels.Settings
         private void OpenAbout() => new MainWindow().ShowDialog();
 
         private void CloseWindow() => RequestCloseWindowEvent?.Invoke(this, EventArgs.Empty);
+
+        private void BackToMenu() => RequestBackToMenuEvent?.Invoke(this, EventArgs.Empty);
 
         private void SaveSettings()
         {

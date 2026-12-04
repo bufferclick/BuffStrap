@@ -207,27 +207,42 @@ namespace Bloxstrap
         {
             const string LOG_IDENT = "LaunchHandler::LaunchSettings";
 
-            using var interlock = new InterProcessLock("Settings");
+            bool returnToMenu = false;
 
-            if (interlock.IsAcquired)
+            // The mutex must be released before reopening the main menu,
+            // otherwise the menu's own Settings action would see the lock
+            // still held and think another Settings window is running.
+            using (var interlock = new InterProcessLock("Settings"))
             {
-                bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
+                if (interlock.IsAcquired)
+                {
+                    bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
 
-                var window = new UI.Elements.Settings.MainWindow(showAlreadyRunningWarning);
+                    var window = new UI.Elements.Settings.MainWindow(showAlreadyRunningWarning);
 
-                // typically we'd use Show(), but we need to block to ensure IPL stays in scope
-                window.ShowDialog();
+                    // typically we'd use Show(), but we need to block to ensure IPL stays in scope
+                    window.ShowDialog();
+
+                    returnToMenu = window.ReturnToMenu;
+                }
+                else
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
+
+                    var process = Utilities.GetProcessesSafe().Where(x => x.MainWindowTitle == Strings.Menu_Title).FirstOrDefault();
+
+                    if (process is not null)
+                        PInvoke.SetForegroundWindow((HWND)process.MainWindowHandle);
+
+                    App.Terminate();
+                    return;
+                }
             }
-            else
+
+            if (returnToMenu)
             {
-                App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
-
-                var process = Utilities.GetProcessesSafe().Where(x => x.MainWindowTitle == Strings.Menu_Title).FirstOrDefault();
-
-                if (process is not null)
-                    PInvoke.SetForegroundWindow((HWND)process.MainWindowHandle);
-
-                App.Terminate();
+                App.Logger.WriteLine(LOG_IDENT, "Returning to main menu");
+                LaunchMenu();
             }
         }
 

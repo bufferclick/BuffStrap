@@ -15,11 +15,15 @@ zip="${4:-}"
 # code block, which Discord colours green.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
 
-# Merge subjects and version bumps tell a player nothing, so they never appear.
+# Merge subjects, version bumps and CI bookkeeping tell a player nothing,
+# so they never appear. The Record/site lines are commits the release
+# workflow itself pushes to main after each announcement.
 unnoise() {
   grep -Ev '^Merge (pull request|branch|remote-tracking)' \
     | grep -Ev '^BuffStrap [0-9]+\.[0-9]+\.[0-9]+( \(pre-release\))?$' \
     | grep -Ev '^Alpha page for ' \
+    | grep -Ev '^Record the .* announcement' \
+    | grep -Ev '^site: refresh' \
     || true
 }
 

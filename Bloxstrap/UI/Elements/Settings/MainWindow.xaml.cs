@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -53,12 +53,20 @@ namespace Bloxstrap.UI.Elements.Settings
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
 
+        /// <summary>True when the window was closed via Back to main menu.</summary>
+        public bool ReturnToMenu { get; private set; }
+
         public MainWindow(bool showAlreadyRunningWarning)
         {
             var viewModel = new MainWindowViewModel();
 
             viewModel.RequestSaveNoticeEvent += (_, _) => SettingsSavedSnackbar.Show();
             viewModel.RequestCloseWindowEvent += (_, _) => Close();
+            viewModel.RequestBackToMenuEvent += (_, _) =>
+            {
+                ReturnToMenu = true;
+                Close();
+            };
 
             DataContext = viewModel;
 
@@ -175,7 +183,12 @@ namespace Bloxstrap.UI.Elements.Settings
                 var result = Frontend.ShowMessageBox(Strings.Menu_UnsavedChanges, MessageBoxImage.Warning, MessageBoxButton.YesNo);
 
                 if (result != MessageBoxResult.Yes)
+                {
                     e.Cancel = true;
+                    // The window stays open, so a later Close must not still
+                    // count as going back to the main menu.
+                    ReturnToMenu = false;
+                }
             }
 
             _state.Width = this.Width;
@@ -189,6 +202,11 @@ namespace Bloxstrap.UI.Elements.Settings
 
         private void WpfUiWindow_Closed(object sender, EventArgs e)
         {
+            // Back to main menu reopens the launch menu instead of exiting.
+            // LaunchHandler.LaunchSettings checks ReturnToMenu after ShowDialog.
+            if (ReturnToMenu)
+                return;
+
             if (App.LaunchSettings.TestModeFlag.Active)
                 LaunchHandler.LaunchRoblox(LaunchMode.Player);
             else
