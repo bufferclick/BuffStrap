@@ -87,7 +87,20 @@ namespace Bloxstrap.UI.ViewModels.Installer
             CloseWindowRequest?.Invoke(this, NextAction.LaunchSettings);
         }
 
-        private void LaunchRoblox() => CloseWindowRequest?.Invoke(this, NextAction.LaunchRoblox);
+        private void LaunchRoblox()
+        {
+            // Hold Alt+F while pressing Launch Roblox to force the launch:
+            // any stuck or invisible Roblox clients are closed first and the
+            // "Roblox is already running" prompt is skipped, for PCs where
+            // Roblox refuses to open the normal way.
+            bool force = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt
+                         && Keyboard.IsKeyDown(Key.F);
+
+            if (force)
+                LaunchHandler.ForceNextRobloxLaunch = true;
+
+            CloseWindowRequest?.Invoke(this, NextAction.LaunchRoblox);
+        }
 
         // Favorites and Accounts are modeless, exactly like the music window.
         // They used to be shown with ShowDialog(), which disables every other

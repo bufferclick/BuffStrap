@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -24,6 +24,11 @@ namespace Bloxstrap.UI.Elements.Settings
     {
         private Models.Persistable.WindowState _state => App.State.Prop.SettingsWindow;
 
+        /// <summary>True when the window was closed with "Back to main menu":
+        /// LaunchHandler then opens the main menu instead of exiting. The
+        /// process (and anything playing, like the theme song) keeps running.</summary>
+        public bool ReturnToMenu { get; private set; }
+
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
 
@@ -33,6 +38,7 @@ namespace Bloxstrap.UI.Elements.Settings
 
             viewModel.RequestSaveNoticeEvent += (_, _) => SettingsSavedSnackbar.Show();
             viewModel.RequestCloseWindowEvent += (_, _) => Close();
+            viewModel.RequestBackToMenuEvent += (_, _) => { ReturnToMenu = true; Close(); };
 
             DataContext = viewModel;
 
@@ -148,6 +154,10 @@ namespace Bloxstrap.UI.Elements.Settings
                     e.Cancel = true;
             }
 
+            // The window stayed open, so a pending trip to the menu is off.
+            if (e.Cancel)
+                ReturnToMenu = false;
+
             _state.Width = this.Width;
             _state.Height = this.Height;
 
@@ -159,6 +169,12 @@ namespace Bloxstrap.UI.Elements.Settings
 
         private void WpfUiWindow_Closed(object sender, EventArgs e)
         {
+            // "Back to main menu" hands over to LaunchHandler (it opens the
+            // menu next). Nothing is shut down, so the theme song and the
+            // music player keep playing without restarting.
+            if (ReturnToMenu)
+                return;
+
             if (App.LaunchSettings.TestModeFlag.Active)
                 LaunchHandler.LaunchRoblox(LaunchMode.Player);
             else

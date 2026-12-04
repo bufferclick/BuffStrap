@@ -1,4 +1,4 @@
-using Bloxstrap.Distribution;
+﻿using Bloxstrap.Distribution;
 using BuffStrap.Release;
 using Microsoft.Win32;
 using System.Reflection;
@@ -229,6 +229,20 @@ namespace Bloxstrap
         public static void SoftTerminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)
         {
             int exitCodeNum = (int)exitCode;
+
+            // Whatever happens below, this process must not outlive its
+            // windows. Cleanup stops audio devices on the UI thread, and an
+            // audio driver that answers slowly would otherwise leave a
+            // windowless process holding the settings lock — the next launch
+            // then opens nothing. The watchdog exits hard if shutdown has
+            // not completed in time; on a clean shutdown it never fires.
+            var watchdog = new Thread(() =>
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(10));
+                Environment.Exit(exitCodeNum);
+            })
+            { IsBackground = true, Name = "ShutdownWatchdog" };
+            watchdog.Start();
 
             try
             {

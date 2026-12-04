@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -208,39 +208,51 @@ namespace Bloxstrap
         {
             const string LOG_IDENT = "LaunchHandler::LaunchSettings";
 
-            using var interlock = AcquireSettingsLock(LOG_IDENT);
+            bool returnToMenu = false;
 
-            if (interlock.IsAcquired)
+            using (var interlock = AcquireSettingsLock(LOG_IDENT))
             {
-                bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
-
-                var window = new UI.Elements.Settings.MainWindow(showAlreadyRunningWarning);
-
-                // typically we'd use Show(), but we need to block to ensure IPL stays in scope
-                window.ShowDialog();
-            }
-            else
-            {
-                App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
-
-                // Raise the existing window: restore it first if it is
-                // minimized (SetForegroundWindow alone leaves a minimized
-                // window in the taskbar, which also reads as "won't open").
-                var process = FindSettingsWindow();
-
-                if (process is not null)
+                if (interlock.IsAcquired)
                 {
-                    var handle = (HWND)process.MainWindowHandle;
-                    PInvoke.ShowWindow(handle, SHOW_WINDOW_CMD.SW_RESTORE);
-                    PInvoke.SetForegroundWindow(handle);
+                    bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
+
+                    var window = new UI.Elements.Settings.MainWindow(showAlreadyRunningWarning);
+
+                    // typically we'd use Show(), but we need to block to ensure IPL stays in scope
+                    window.ShowDialog();
+
+                    returnToMenu = window.ReturnToMenu;
                 }
                 else
                 {
-                    App.Logger.WriteLine(LOG_IDENT, "Existing instance holds the settings lock but has no window to raise");
-                }
+                    App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
 
-                App.Terminate();
+                    // Raise the existing window: restore it first if it is
+                    // minimized (SetForegroundWindow alone leaves a minimized
+                    // window in the taskbar, which also reads as "won't open").
+                    var process = FindSettingsWindow();
+
+                    if (process is not null)
+                    {
+                        var handle = (HWND)process.MainWindowHandle;
+                        PInvoke.ShowWindow(handle, SHOW_WINDOW_CMD.SW_RESTORE);
+                        PInvoke.SetForegroundWindow(handle);
+                    }
+                    else
+                    {
+                        App.Logger.WriteLine(LOG_IDENT, "Existing instance holds the settings lock but has no window to raise");
+                    }
+
+                    App.Terminate();
+                }
             }
+
+            // The settings lock is released before the menu opens, so picking
+            // Settings in the menu starts a fresh session instead of nesting.
+            // Nothing was shut down on the way here, so the theme song keeps
+            // playing from where it was — it is not replayed.
+            if (returnToMenu)
+                LaunchMenu();
         }
 
         /// <summary>
@@ -283,11 +295,25 @@ namespace Bloxstrap
             ProcessNextAction(dialog.CloseAction);
         }
 
+        /// <summary>
+        /// Set by the launch menu when Launch Roblox is pressed with Alt+F
+        /// held: the next Roblox launch is forced (stale Roblox clients are
+        /// closed first, and the already-running prompt is skipped). Consumed
+        /// by the launch it arms, so it can never leak into a later one.
+        /// </summary>
+        public static bool ForceNextRobloxLaunch { get; set; }
+
         public static void LaunchRoblox(LaunchMode launchMode)
         {
             // The portable player is independent of Roblox. Keep playback running
             // while its detached window remains open.
             const string LOG_IDENT = "LaunchHandler::LaunchRoblox";
+
+            bool force = ForceNextRobloxLaunch;
+            ForceNextRobloxLaunch = false;
+
+            if (force)
+                App.Logger.WriteLine(LOG_IDENT, "Force launch requested (Alt+F): clearing stale Roblox clients first");
 
             if (launchMode == LaunchMode.None)
                 throw new InvalidOperationException("No Roblox launch mode set");
@@ -302,7 +328,10 @@ namespace Bloxstrap
                 App.Terminate(ErrorCode.ERROR_FILE_NOT_FOUND);
             }
 
-            if (App.Settings.Prop.ConfirmLaunches && Utilities.IsRobloxRunning() && launchMode != LaunchMode.Studio)
+            if (force)
+                ForceClearRobloxProcesses(LOG_IDENT);
+
+            if (!force && App.Settings.Prop.ConfirmLaunches && Utilities.IsRobloxRunning() && launchMode != LaunchMode.Studio)
             {
                 // this currently doesn't work very well since it relies on checking the existence of the singleton mutex
                 // which often hangs around for a few seconds after the window closes
@@ -348,6 +377,40 @@ namespace Bloxstrap
             dialog?.ShowBootstrapper();
 
             App.Logger.WriteLine(LOG_IDENT, "Exiting");
+        }
+
+        /// <summary>
+        /// Force launch, first step: close every Roblox client process.
+        /// A crashed or invisible RobloxPlayerBeta keeps the client's
+        /// singleton held, which is the usual reason Roblox "will not open"
+        /// even through a bootstrapper: the new client sees the old one and
+        /// quietly gives up. Closing them all gives the launch a clean run.
+        /// </summary>
+        private static void ForceClearRobloxProcesses(string logIdent)
+        {
+            string[] names =
+            {
+                Path.GetFileNameWithoutExtension(App.RobloxPlayerAppName),
+                Path.GetFileNameWithoutExtension(App.RobloxStudioAppName),
+                "RobloxCrashHandler"
+            };
+
+            foreach (var process in Utilities.GetProcessesSafe())
+            {
+                try
+                {
+                    if (!names.Contains(process.ProcessName))
+                        continue;
+
+                    App.Logger.WriteLine(logIdent, $"Force launch: closing {process.ProcessName} (PID {process.Id})");
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine(logIdent, $"Force launch: could not close a Roblox process: {ex.Message}");
+                }
+            }
         }
 
         public static void LaunchWatcher()

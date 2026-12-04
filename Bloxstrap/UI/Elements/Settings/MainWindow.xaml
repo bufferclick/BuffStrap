@@ -110,6 +110,9 @@
                     <TextBlock Padding="12,0,0,0" Text="{x:Static resources:Strings.Menu_TestMode}" VerticalAlignment="Center" FontSize="14" />
                 </StackPanel>
             </StatusBarItem>
+            <StatusBarItem Grid.Column="1" Padding="12,0,0,0" HorizontalContentAlignment="Left">
+                <ui:Button Content="Back to main menu" Command="{Binding BackToMenuCommand, Mode=OneWay}" />
+            </StatusBarItem>
             <StatusBarItem Grid.Column="2" Padding="0,0,4,0">
                 <ui:Button Content="{x:Static resources:Strings.Menu_SaveAndLaunch}" Appearance="Primary" Command="{Binding SaveAndLaunchSettingsCommand, Mode=OneWay}" />
             </StatusBarItem>
