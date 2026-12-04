@@ -73,7 +73,11 @@ namespace Bloxstrap.UI.Elements.Base
 
             if (_themeBackgroundImage is not null)
             {
-                try { XamlAnimatedGif.AnimationBehavior.SetSourceUri(_themeBackgroundImage, null); }
+                try
+                {
+                    XamlAnimatedGif.AnimationBehavior.SetAutoStart(_themeBackgroundImage, false);
+                    XamlAnimatedGif.AnimationBehavior.SetSourceUri(_themeBackgroundImage, null);
+                }
                 catch (Exception) { /* The animator is going away either way. */ }
 
                 _themeBackgroundImage.Source = null;

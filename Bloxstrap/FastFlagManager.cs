@@ -1,4 +1,4 @@
-﻿using Bloxstrap.Enums.FlagPresets;
+using Bloxstrap.Enums.FlagPresets;
 
 namespace Bloxstrap
 {
@@ -153,11 +153,15 @@ namespace Bloxstrap
         {
             base.Load(alertFailure);
 
-            // clone the dictionary
-            OriginalProp = new(Prop);
-
+            // Apply the default before cloning: cloning first made Changed
+            // true on every launch (Prop differed from OriginalProp right
+            // after Load), so closing Settings always asked about unsaved
+            // changes even when nothing was touched.
             if (GetPreset("Rendering.ManualFullscreen") != "False")
                 SetPreset("Rendering.ManualFullscreen", "False");
+
+            // clone the dictionary
+            OriginalProp = new(Prop);
         }
     }
 }

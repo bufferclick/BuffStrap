@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -249,10 +249,17 @@ namespace Bloxstrap
 
             // The settings lock is released before the menu opens, so picking
             // Settings in the menu starts a fresh session instead of nesting.
-            // Nothing was shut down on the way here, so the theme song keeps
-            // playing from where it was — it is not replayed.
+            // Queue the new dialog after ShowDialog has fully unwound its
+            // dispatcher frame; opening another modal dialog synchronously
+            // from inside a modal dialog close can leave WPF with no active
+            // window while the process remains alive.
             if (returnToMenu)
-                LaunchMenu();
+            {
+                if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.HasShutdownStarted)
+                    dispatcher.BeginInvoke(new Action(LaunchMenu), System.Windows.Threading.DispatcherPriority.Normal);
+                else
+                    LaunchMenu();
+            }
         }
 
         /// <summary>
