@@ -84,6 +84,38 @@ internal static class Program
             Assert(placeChild.RobloxLaunchMode == LaunchMode.Player && placeChild.RobloxLaunchArgs == "roblox://experiences/start?placeId=456" && placeChild.ChildLaunchFlag.Active,
                 "An unassigned game did not target the Roblox Player.");
 
+            // The menu/settings navigator must iterate, not recurse: choosing
+            // Settings then Back creates a second menu, and a normal Settings
+            // close must not incorrectly open one.
+            var runMenuFlow = typeof(LaunchHandler).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(method => method.Name == "RunMenuFlow" && method.GetParameters().Length == 4);
+            int menuTransitions = 0;
+            int settingsTransitions = 0;
+            var dispatchedActions = new List<NextAction>();
+            var flowActions = new Queue<NextAction>(new[] { NextAction.LaunchSettings, NextAction.Terminate });
+            runMenuFlow.Invoke(null, new object[]
+            {
+                false,
+                new Func<NextAction>(() => { menuTransitions++; return flowActions.Dequeue(); }),
+                new Func<bool>(() => { settingsTransitions++; return true; }),
+                new Action<NextAction>(dispatchedActions.Add)
+            });
+            Assert(menuTransitions == 2 && settingsTransitions == 1
+                && dispatchedActions.SequenceEqual(new[] { NextAction.Terminate }),
+                "Menu → Settings → Back did not return to the menu in one iterative flow.");
+
+            menuTransitions = 0;
+            settingsTransitions = 0;
+            runMenuFlow.Invoke(null, new object[]
+            {
+                true,
+                new Func<NextAction>(() => { menuTransitions++; return NextAction.Terminate; }),
+                new Func<bool>(() => { settingsTransitions++; return false; }),
+                new Action<NextAction>(dispatchedActions.Add)
+            });
+            Assert(menuTransitions == 0 && settingsTransitions == 1,
+                "Closing Settings without Back incorrectly launched the main menu.");
+
             // Loading the real BAML catches errors in names, controls, resources and event wiring.
             Mark("Loading WPF windows");
             var menu = new LaunchMenuDialog();
