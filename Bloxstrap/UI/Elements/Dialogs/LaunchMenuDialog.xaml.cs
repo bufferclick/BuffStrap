@@ -22,7 +22,15 @@ namespace Bloxstrap.UI.Elements.Dialogs
     /// </summary>
     public partial class LaunchMenuDialog
     {
+        private bool _animateBackground = true;
+        private bool _actionWasDispatched;
+
+        protected override bool AnimateThemeBackground => _animateBackground;
+
         public NextAction CloseAction = NextAction.Terminate;
+
+        public event EventHandler? SettingsRequested;
+        public event EventHandler<NextAction>? ActionRequested;
 
         public LaunchMenuDialog()
         {
@@ -30,7 +38,20 @@ namespace Bloxstrap.UI.Elements.Dialogs
             viewModel.CloseWindowRequest += (_, closeAction) =>
             {
                 CloseAction = closeAction;
+
+                if (closeAction == NextAction.LaunchSettings)
+                {
+                    // Keep this exact menu window alive underneath Settings.
+                    // Its GIF decoder is stopped while the modal child is open,
+                    // then restarted after Settings returns Back to menu.
+                    SetThemeBackgroundAnimation(false);
+                    SettingsRequested?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
+
+                _actionWasDispatched = true;
                 Close();
+                ActionRequested?.Invoke(this, closeAction);
             };
 
             viewModel.FactoryResetRequested += (_, _) => ConfirmFactoryReset();
@@ -41,6 +62,24 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             ApplyPreReleaseIdentity();
             WireMusic();
+
+            // Closing with the window's system close button is the same as
+            // selecting Exit. During application shutdown, do not dispatch a
+            // second termination request from Closed.
+            Closed += (_, _) =>
+            {
+                if (!_actionWasDispatched && Application.Current?.Dispatcher.HasShutdownStarted != true)
+                    ActionRequested?.Invoke(this, CloseAction);
+            };
+        }
+
+        public void SetThemeBackgroundAnimation(bool enabled)
+        {
+            if (_animateBackground == enabled)
+                return;
+
+            _animateBackground = enabled;
+            ReapplyThemeBackground();
         }
 
         /// <summary>

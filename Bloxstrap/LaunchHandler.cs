@@ -19,7 +19,7 @@ namespace Bloxstrap
             {
                 case NextAction.LaunchSettings:
                     App.Logger.WriteLine(LOG_IDENT, "Opening settings");
-                    RunMenuFlow(openSettingsFirst: true);
+                    LaunchSettings();
                     break;
 
                 case NextAction.LaunchRoblox:
@@ -53,7 +53,7 @@ namespace Bloxstrap
             else if (App.LaunchSettings.MenuFlag.Active)
             {
                 App.Logger.WriteLine(LOG_IDENT, "Opening settings");
-                RunMenuFlow(openSettingsFirst: true);
+                LaunchSettings();
             }
             else if (App.LaunchSettings.AccountFlag.Active || App.LaunchSettings.AccountPlaceFlag.Active)
             {
@@ -204,68 +204,15 @@ namespace Bloxstrap
             App.Terminate();
         }
 
-        public static void LaunchSettings() => RunMenuFlow(openSettingsFirst: true);
-
-        /// <summary>
-        /// Owns the menu/settings lifecycle as one iterative state machine.
-        /// The old implementation recursively called ShowDialog from
-        /// ProcessNextAction and reopened the menu from inside LaunchSettings;
-        /// each trip could leave nested modal dispatcher frames and orphaned
-        /// windows behind. Here each dialog fully returns before the next one
-        /// is created, and Back-to-menu is just a state transition.
-        /// </summary>
-        private static void RunMenuFlow(bool openSettingsFirst) =>
-            RunMenuFlow(openSettingsFirst, ShowLaunchMenuDialog, ShowSettingsWindow, action => ProcessNextAction(action));
-
-        /// <summary>
-        /// Pure transition loop separated from WPF construction so menu →
-        /// Settings → Back → menu can be tested without hiding windows or
-        /// relying on a user's dispatcher timing.
-        /// </summary>
-        private static void RunMenuFlow(
-            bool openSettingsFirst,
-            Func<NextAction> showMenu,
-            Func<bool> showSettings,
-            Action<NextAction> dispatch)
+        /// <summary>Opens Settings; when it returns through Back, opens the menu.</summary>
+        public static void LaunchSettings()
         {
-            bool settings = openSettingsFirst;
-
-            while (Application.Current is not null && !Application.Current.Dispatcher.HasShutdownStarted)
-            {
-                if (settings)
-                {
-                    if (!showSettings())
-                        return;
-
-                    // Back is an ordinary transition, not a recursive dialog
-                    // call. The previous modal frame and its lock have ended.
-                    settings = false;
-                    continue;
-                }
-
-                NextAction action = showMenu();
-                if (action == NextAction.LaunchSettings)
-                {
-                    settings = true;
-                    continue;
-                }
-
-                dispatch(action);
-                return;
-            }
-        }
-
-        private static NextAction ShowLaunchMenuDialog()
-        {
-            App.Logger.WriteLine("LaunchHandler::LaunchMenu", "Creating launch menu window");
-            var dialog = new LaunchMenuDialog();
-            dialog.ShowDialog();
-            App.Logger.WriteLine("LaunchHandler::LaunchMenu", $"Launch menu closed with action {dialog.CloseAction}");
-            return dialog.CloseAction;
+            if (ShowSettingsWindow())
+                LaunchMenu();
         }
 
         /// <summary>Shows Settings and returns true only for an explicit Back-to-menu request.</summary>
-        private static bool ShowSettingsWindow()
+        private static bool ShowSettingsWindow(UI.Elements.Dialogs.LaunchMenuDialog? owner = null)
         {
             const string LOG_IDENT = "LaunchHandler::LaunchSettings";
 
@@ -292,9 +239,12 @@ namespace Bloxstrap
 
             bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
             var window = new UI.Elements.Settings.MainWindow(showAlreadyRunningWarning);
+            if (owner is not null)
+                window.Owner = owner;
 
-            // Hold the mutex only for this dialog. Returning from this method
-            // disposes it before RunMenuFlow creates another window.
+            // Hold the mutex only while Settings is visible. When the caller
+            // supplied the live launch menu, WPF keeps that same menu as the
+            // owner and restores it when this modal child returns.
             window.ShowDialog();
 
             bool returnToMenu = window.ReturnToMenu;
@@ -334,7 +284,27 @@ namespace Bloxstrap
                 .Where(x => x.ProcessName == App.ProjectName && x.MainWindowHandle != IntPtr.Zero)
                 .FirstOrDefault();
 
-        public static void LaunchMenu() => RunMenuFlow(openSettingsFirst: false);
+        public static void LaunchMenu()
+        {
+            App.Logger.WriteLine("LaunchHandler::LaunchMenu", "Creating persistent launch menu window");
+            var menu = new LaunchMenuDialog();
+
+            menu.SettingsRequested += (_, _) =>
+            {
+                if (ShowSettingsWindow(menu))
+                {
+                    // Settings was only an intermediate view. Reset the
+                    // default window-close action, then restore the existing
+                    // menu and its animation after the modal child returns.
+                    menu.CloseAction = NextAction.Terminate;
+                    menu.SetThemeBackgroundAnimation(true);
+                    menu.Activate();
+                }
+            };
+
+            menu.ActionRequested += (_, action) => ProcessNextAction(action);
+            menu.Show();
+        }
 
         /// <summary>
         /// Set by the launch menu when Launch Roblox is pressed with Alt+F

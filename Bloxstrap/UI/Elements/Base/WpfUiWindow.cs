@@ -72,6 +72,16 @@ namespace Bloxstrap.UI.Elements.Base
         /// megabytes and kept the renderer busy, which is why going back
         /// to the main menu could leave BuffStrap running but unopenable.
         /// </summary>
+        protected void ReapplyThemeBackground()
+        {
+            TeardownThemeBackground();
+            ApplyThemeBackground(
+                Bloxstrap.Utility.ThemeManager.BackgroundImagePath,
+                Bloxstrap.Utility.ThemeManager.BackgroundImageSource,
+                Bloxstrap.Utility.ThemeManager.BackgroundOpacity,
+                Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush);
+        }
+
         private void TeardownThemeBackground()
         {
             if (ReferenceEquals(_animatingWindow, this))
