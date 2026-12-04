@@ -245,8 +245,8 @@ internal static class Program
             var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
             Assert(!(bool)animationPolicy.GetValue(settingsWindow)!,
                 "The Settings window must not start the theme GIF decoder during a Back-to-menu handoff.");
-            var ownedImageEditor = new BackgroundFocusWindow(editorTheme, () => { }) { Owner = settingsWindow };
             settingsWindow.Show();
+            var ownedImageEditor = new BackgroundFocusWindow(editorTheme, () => { }) { Owner = settingsWindow };
             ownedImageEditor.Show();
             settingsWindow.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
             typeof(Bloxstrap.UI.Elements.Settings.MainWindow)
