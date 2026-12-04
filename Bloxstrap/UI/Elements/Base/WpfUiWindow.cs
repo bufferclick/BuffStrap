@@ -23,6 +23,14 @@ namespace Bloxstrap.UI.Elements.Base
         private BackgroundLayer? _themeBackgroundLayer;
         private Image? _themeBackgroundImage;
         private string? _themeBackgroundPath;
+        private bool _isAnimatingBackground;
+
+        // Only one window animates the background GIF at a time. Every
+        // animator owns a decoder that caches decoded frames, so two
+        // windows animating meant two full copies of the GIF in memory —
+        // and a closed window's copy could keep the UI thread busy. Other
+        // windows show the shared first frame instead.
+        private static WpfUiWindow? _animatingWindow;
 
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
         public bool EnableNativeResizeHitTesting { get; set; }
@@ -46,6 +54,37 @@ namespace Bloxstrap.UI.Elements.Base
                 Bloxstrap.Utility.ThemeManager.BackgroundImageSource,
                 Bloxstrap.Utility.ThemeManager.BackgroundOpacity,
                 Bloxstrap.Utility.ThemeManager.WindowBackgroundBrush);
+            Closed += (_, _) => TeardownThemeBackground();
+        }
+
+        /// <summary>
+        /// Stops this window's background work for good when it closes. The
+        /// GIF animator and its decoded frames must never outlive the
+        /// window: a closed settings window that kept them held hundreds of
+        /// megabytes and kept the renderer busy, which is why going back
+        /// to the main menu could leave BuffStrap running but unopenable.
+        /// </summary>
+        private void TeardownThemeBackground()
+        {
+            if (ReferenceEquals(_animatingWindow, this))
+                _animatingWindow = null;
+
+            _isAnimatingBackground = false;
+
+            if (_themeBackgroundImage is not null)
+            {
+                try { XamlAnimatedGif.AnimationBehavior.SetSourceUri(_themeBackgroundImage, null); }
+                catch (Exception) { /* The animator is going away either way. */ }
+
+                _themeBackgroundImage.Source = null;
+            }
+
+            if (_themeBackgroundRoot is not null && _themeBackgroundLayer is not null)
+                _themeBackgroundRoot.Children.Remove(_themeBackgroundLayer);
+
+            _themeBackgroundLayer = null;
+            _themeBackgroundImage = null;
+            _themeBackgroundPath = null;
         }
 
         public void ApplyTheme(bool useAcrylic = true)
@@ -107,33 +146,24 @@ namespace Bloxstrap.UI.Elements.Base
 
             if (!ReferenceEquals(root, _themeBackgroundRoot))
             {
-                if (_themeBackgroundRoot is not null && _themeBackgroundLayer is not null)
-                    _themeBackgroundRoot.Children.Remove(_themeBackgroundLayer);
-
+                TeardownThemeBackground();
                 _themeBackgroundRoot = root;
-                _themeBackgroundLayer = null;
-                _themeBackgroundImage = null;
-                _themeBackgroundPath = null;
             }
 
             root.Background = backdrop;
 
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
-                if (_themeBackgroundLayer is not null)
-                    root.Children.Remove(_themeBackgroundLayer);
-
-                _themeBackgroundLayer = null;
-                _themeBackgroundImage = null;
-                _themeBackgroundPath = null;
+                TeardownThemeBackground();
                 InvalidateVisual();
                 return;
             }
 
             if (_themeBackgroundImage is null || !String.Equals(_themeBackgroundPath, imagePath, StringComparison.OrdinalIgnoreCase))
             {
-                if (_themeBackgroundLayer is not null)
-                    root.Children.Remove(_themeBackgroundLayer);
+                // Replacing the artwork: release the old image (and its
+                // animator, if it had one) before building the new layer.
+                TeardownThemeBackground();
 
                 var image = new Image
                 {
@@ -164,14 +194,18 @@ namespace Bloxstrap.UI.Elements.Base
                 {
                     // Only GIFs within the animation budget are animated:
                     // animating decodes every frame, and an oversized GIF
-                    // costs gigabytes before the window is usable. Those
-                    // show their (bounded, off-thread decoded) first frame
-                    // through imageSource instead, like any static image.
+                    // costs gigabytes before the window is usable. And only
+                    // one window animates at a time (see _animatingWindow).
+                    // Everywhere else shows the shared first frame through
+                    // imageSource, like any static image.
                     bool animate = String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
-                                   && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed;
+                                   && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed
+                                   && (_animatingWindow is null || ReferenceEquals(_animatingWindow, this));
 
                     if (animate)
                     {
+                        _animatingWindow = this;
+                        _isAnimatingBackground = true;
                         XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
                             System.Windows.Media.Animation.RepeatBehavior.Forever);
                         XamlAnimatedGif.AnimationBehavior.SetSourceUri(image, new Uri(imagePath, UriKind.Absolute));
@@ -187,12 +221,12 @@ namespace Bloxstrap.UI.Elements.Base
                 }
             }
             else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource)
-                     && !(String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
-                          && Bloxstrap.Utility.ThemeManager.BackgroundAnimationAllowed))
+                     && !_isAnimatingBackground)
             {
-                // Static files (and oversized GIFs' first frames) are decoded
-                // once off-thread and shared as a frozen bitmap. An animated
-                // GIF is handled by its animation behavior above.
+                // Static files (and GIF first frames outside the animating
+                // window) are decoded once off-thread and shared as a frozen
+                // bitmap. The animating window's image is driven by its
+                // animation behavior and must not be touched here.
                 _themeBackgroundImage.Source = imageSource;
             }
 

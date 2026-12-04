@@ -32,6 +32,8 @@ namespace Bloxstrap.UI.Elements.Settings
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
 
+        private EventHandler? _remoteDataHandler;
+
         public MainWindow(bool showAlreadyRunningWarning)
         {
             var viewModel = new MainWindowViewModel();
@@ -58,7 +60,7 @@ namespace Bloxstrap.UI.Elements.Settings
             string? lastPageName = App.State.Prop.LastPage;
             Type? lastPage = lastPageName is null ? null : Type.GetType(lastPageName);
 
-            App.RemoteData.Subscribe((object? sender, EventArgs e) => {
+            _remoteDataHandler = (object? sender, EventArgs e) => {
                 RemoteDataBase Data = App.RemoteData.Prop;
 
                 AlertBar.Visibility = Data.AlertEnabled ? Visibility.Visible : Visibility.Collapsed;
@@ -67,7 +69,14 @@ namespace Bloxstrap.UI.Elements.Settings
 
                 if (Data.KillFlags)
                     fastflags.PageType = typeof(FastFlagsDisabled);
-            });
+            };
+            App.RemoteData.Subscribe(_remoteDataHandler);
+
+            // Subscribe() roots this window in a static event. Without
+            // unsubscribing, every closed settings window (and its whole
+            // visual tree, background artwork included) stayed in memory
+            // for the life of the process.
+            Closed += (_, _) => App.RemoteData.DataLoaded -= _remoteDataHandler;
 
             if (lastPage != null)
                 SafeNavigate(lastPage);

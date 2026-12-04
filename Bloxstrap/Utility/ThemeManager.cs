@@ -759,6 +759,17 @@ namespace Bloxstrap.Utility
                 {
                     _backgroundAnimationPath = path;
                     RefreshWindows(restyle: false);
+
+                    // One window animates; the rest show the first frame.
+                    // Decode that frame here (bounded, off-thread) so every
+                    // window has artwork without a second GIF decoder.
+                    var frameWorker = new Thread(() => DecodeStaticBackground(path, token))
+                    {
+                        IsBackground = true,
+                        Name = "BuffStrap theme background"
+                    };
+                    frameWorker.SetApartmentState(ApartmentState.STA);
+                    frameWorker.Start();
                     return;
                 }
 
