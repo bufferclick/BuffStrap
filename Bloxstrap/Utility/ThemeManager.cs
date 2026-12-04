@@ -193,15 +193,17 @@ namespace Bloxstrap.Utility
             && String.Equals(_backgroundPath, _backgroundAnimationPath, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Animation budget for a background GIF: at most 600 frames and at
-        /// most ~384 MB of decoded pixels (frames × logical size × 4). The
-        /// frame count is read from the file's headers; pixels are never
-        /// decoded just to make this decision.
+        /// Animation budget for a background GIF: all frames are extracted
+        /// and played in order via XamlAnimatedGif, which composites partial
+        /// frames correctly. The budget is only a safety cap against
+        /// multi-gigabyte decodes (frames × logical size × 4); it never
+        /// skips or merges frames. The frame count is read from the file's
+        /// headers; pixels are never decoded just to make this decision.
         /// </summary>
         private static bool IsGifWithinAnimationBudget(string path)
         {
-            const int MaxFrames = 600;
-            const long MaxDecodedBytes = 384L * 1024 * 1024;
+            const int MaxFrames = 2000;
+            const long MaxDecodedBytes = 1024L * 1024 * 1024;
 
             try
             {
