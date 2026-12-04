@@ -40,8 +40,16 @@ namespace Bloxstrap
                 if (!File.Exists(Paths.Application))
                     return;
 
-                Shortcut.Create(Paths.Application, "", DesktopShortcut);
-                Shortcut.Create(Paths.Application, "", StartMenuShortcut);
+                // Repair only shortcuts that already exist. Creating a
+                // missing one here put a BuffStrap icon back on the desktop
+                // on every launch after the user had deleted it — the app
+                // must never add desktop icons uninvited. New shortcuts are
+                // created by the installer, where the user chose them.
+                if (File.Exists(DesktopShortcut))
+                    Shortcut.Create(Paths.Application, "", DesktopShortcut);
+
+                if (File.Exists(StartMenuShortcut))
+                    Shortcut.Create(Paths.Application, "", StartMenuShortcut);
             }
             catch (Exception ex)
             {
@@ -535,7 +543,9 @@ namespace Bloxstrap
 
             // BuffStrap has its own v1 version history and install directory. Do not run
             // Fishstrap/Bloxstrap's pre-2.x migrations against BuffStrap's 1.x updates.
-            if (!isAutoUpgrade && currentVer is not null)
+            // Pre-release builds skip this dialog: startup announces them
+            // itself ("BuffStrap has been upgraded to 1.8.2 alpha N").
+            if (!isAutoUpgrade && !App.IsPreReleaseBuild && currentVer is not null)
             {
                 Frontend.ShowMessageBox(
                     string.Format(Strings.InstallChecker_Updated, currentVer),
