@@ -60,7 +60,24 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             InitializeComponent();
 
             Loaded += (_, _) => RefreshAll();
-            _saveTimer.Tick += (_, _) => Persist();
+            Unloaded += (_, _) =>
+            {
+                // Flush a pending edit instead of dropping it, and stop the
+                // timer so it cannot keep saving (and logging) after the
+                // settings window has gone away.
+                if (_saveTimer.IsEnabled)
+                {
+                    _saveTimer.Stop();
+                    Persist();
+                }
+            };
+            _saveTimer.Tick += (_, _) =>
+            {
+                // One-shot: without this the timer ticks forever every 500ms,
+                // rewriting settings and growing the in-memory log endlessly.
+                _saveTimer.Stop();
+                Persist();
+            };
         }
 
         // ------------------------------------------------------------- list
@@ -228,6 +245,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.BackgroundOpacity = e.NewValue;
             OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
             ThemeManager.SetBackgroundOpacity(e.NewValue);
+            QueueSave();
         }
 
         private void New_Click(object sender, RoutedEventArgs e)

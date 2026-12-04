@@ -146,7 +146,20 @@ namespace Bloxstrap
 
             Logger.WriteLine("App::SoftTerminate", $"Terminating with exit code {exitCodeNum} ({exitCode})");
 
-            Current.Dispatcher.Invoke(() => Current.Shutdown(exitCodeNum));
+            // BeginInvoke, not Invoke: this is often called from a Window.Closed
+            // handler while a ShowDialog modal loop is still on the stack. A
+            // synchronous Invoke can deadlock there and leave the process alive
+            // with no window and its timers still running. BeginInvoke lets the
+            // modal loop unwind first, then shuts down.
+            try
+            {
+                Current.Dispatcher.BeginInvoke(() => Current.Shutdown(exitCodeNum));
+            }
+            catch (InvalidOperationException)
+            {
+                // The Dispatcher is already shutting down; exit directly.
+                Environment.Exit(exitCodeNum);
+            }
         }
 
         void GlobalExceptionHandler(object sender, DispatcherUnhandledExceptionEventArgs e)

@@ -123,6 +123,12 @@ namespace Bloxstrap
             WriteToLog(outlog);
 
             History.Add(outlog);
+
+            // Keep the in-memory log bounded: a timer that saves every few
+            // hundred milliseconds would otherwise grow this list forever,
+            // which looks like memory climbing every second in Task Manager.
+            if (History.Count > 2000)
+                History.RemoveRange(0, History.Count - 2000);
         }
 
         public void WriteLine(string identifier, string message) => WriteLine($"[{identifier}] {message}");

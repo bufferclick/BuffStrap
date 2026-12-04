@@ -455,10 +455,23 @@ namespace Bloxstrap.Utility
         {
             try
             {
-                var decoder = BitmapDecoder.Create(
-                    new Uri(path, UriKind.Absolute),
-                    BitmapCreateOptions.IgnoreImageCache,
-                    BitmapCacheOption.OnLoad);
+                // GIFs need the GIF decoder to guarantee every frame is decoded.
+                // The generic decoder is fine for still images, but an explicit
+                // GifBitmapDecoder is the reliable path for animated backgrounds.
+                BitmapDecoder decoder;
+
+                if (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var stream = File.OpenRead(path);
+                    decoder = new GifBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                }
+                else
+                {
+                    decoder = BitmapDecoder.Create(
+                        new Uri(path, UriKind.Absolute),
+                        BitmapCreateOptions.IgnoreImageCache,
+                        BitmapCacheOption.OnLoad);
+                }
 
                 var frames = decoder.Frames;
                 if (frames.Count == 0)
@@ -491,19 +504,21 @@ namespace Bloxstrap.Utility
                     pending += durations[i];
 
                     bool last = i == frames.Count - 1;
+                    bool first = i == 0;
 
-                    if (!last && !(i % stride == 0 && pending >= MinFrame))
+                    // Frame 0 is always kept: skipping it when its delay is short
+                    // made the first shown picture a later frame, and for very
+                    // short GIFs could leave nothing to show at all.
+                    if (!first && !last && !(i % stride == 0 && pending >= MinFrame))
                         continue;
 
-                    var frame = frames[i];
-
-                    if (!frame.IsFrozen && frame.CanFreeze)
-                        frame.Freeze();
-
-                    pictures.Add(frame);
+                    pictures.Add(FreezeFrame(frames[i]));
                     timings.Add(Math.Clamp(pending, 30, 4000));
                     pending = 0;
                 }
+
+                if (pictures.Count == 0)
+                    return;
 
                 var dispatcher = Application.Current?.Dispatcher;
                 if (dispatcher is null)
@@ -514,13 +529,29 @@ namespace Bloxstrap.Utility
                     if (token != _backgroundToken)
                         return;
 
-                    var brush = new ImageBrush(pictures[0])
+                    if (pictures.Count == 0)
+                        return;
+
+                    ImageBrush brush;
+
+                    try
                     {
-                        Stretch = Stretch.UniformToFill,
-                        AlignmentX = AlignmentX.Center,
-                        AlignmentY = AlignmentY.Center,
-                        Opacity = opacity
-                    };
+                        brush = new ImageBrush(pictures[0])
+                        {
+                            Stretch = Stretch.UniformToFill,
+                            AlignmentX = AlignmentX.Center,
+                            AlignmentY = AlignmentY.Center,
+                            Opacity = opacity
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        // A frame that could not be frozen cannot be shown on the
+                        // UI thread. Leave the background transparent instead of
+                        // crashing the whole app from a Dispatcher callback.
+                        App.Logger.WriteLine("ThemeManager::DecodeBackground", ex.ToString());
+                        return;
+                    }
 
                     _backgroundBrush = brush;
                     _backgroundPath = path;
@@ -540,6 +571,13 @@ namespace Bloxstrap.Utility
                             _gifFrame = (_gifFrame + 1) % pictures.Count;
                             brush.ImageSource = pictures[_gifFrame];
 
+                            // Changing a brush's ImageSource does not always
+                            // invalidate DynamicResource consumers, so force the
+                            // repaint explicitly. Without this the first frame
+                            // shows but the animation never appears to move.
+                            foreach (Window window in Application.Current.Windows)
+                                window.InvalidateVisual();
+
                             // Each frame keeps its own delay in the file.
                             _gifTimer!.Interval = TimeSpan.FromMilliseconds(timings[_gifFrame]);
                         };
@@ -553,6 +591,45 @@ namespace Bloxstrap.Utility
             catch (Exception ex)
             {
                 App.Logger.WriteLine("ThemeManager::DecodeBackground", ex.ToString());
+            }
+        }
+
+        /// <summary>
+        /// Frames are decoded on a background thread but shown on the UI thread,
+        /// so every frame must be frozen first. A frame that cannot be frozen
+        /// is copied through a PNG round-trip to get a freezable bitmap.
+        /// </summary>
+        private static BitmapSource FreezeFrame(BitmapFrame frame)
+        {
+            if (frame.IsFrozen)
+                return frame;
+
+            if (frame.CanFreeze)
+            {
+                frame.Freeze();
+                return frame;
+            }
+
+            try
+            {
+                using var stream = new MemoryStream();
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(frame);
+                encoder.Save(stream);
+                stream.Position = 0;
+
+                var copy = new BitmapImage();
+                copy.BeginInit();
+                copy.CacheOption = BitmapCacheOption.OnLoad;
+                copy.StreamSource = stream;
+                copy.EndInit();
+                copy.Freeze();
+                return copy;
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::FreezeFrame", ex.Message);
+                return frame;
             }
         }
 
