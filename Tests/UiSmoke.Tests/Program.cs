@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.Versioning;
 using System.IO;
 using System.Diagnostics;
@@ -87,6 +87,10 @@ internal static class Program
             // Loading the real BAML catches errors in names, controls, resources and event wiring.
             Mark("Loading WPF windows");
             var menu = new LaunchMenuDialog();
+            var animationPolicy = typeof(Bloxstrap.UI.Elements.Base.WpfUiWindow)
+                .GetProperty("AnimateThemeBackground", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert((bool)animationPolicy.GetValue(menu)!,
+                "The launch menu must remain the owner of animated theme GIF playback.");
             var menuModel = (Bloxstrap.UI.ViewModels.Installer.LaunchMenuViewModel)menu.DataContext;
             string originalRef = App.BuildMetadata.CommitRef;
             string originalHash = App.BuildMetadata.CommitHash;
@@ -224,9 +228,35 @@ internal static class Program
             var imageEditor = new BackgroundFocusWindow(editorTheme, () => editorChanged = true);
             imageEditor.SetValue(FrameworkElement.WidthProperty, 980.0);
             Assert(imageEditor.Content is not null, "The background image editor failed to load.");
+            var animateThemeBackground = typeof(Bloxstrap.UI.Elements.Base.WpfUiWindow)
+                .GetProperty("AnimateThemeBackground", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert(!(bool)animateThemeBackground.GetValue(imageEditor)!,
+                "The background focus editor started a second animated GIF decoder instead of using its shared preview frame.");
             var logicalSize = Bloxstrap.Utility.ThemeManager.GetImageLogicalSize(gifPath);
             Assert(logicalSize.Width == 2 && logicalSize.Height == 1, "A GIF's logical size was not read from its header.");
             Assert(!editorChanged, "Opening the image editor changed the theme before anything was edited.");
+
+            // Exercise the exact owned-window portion of Back-to-menu: the
+            // modeless GIF focus editor must be closed before its Settings
+            // owner closes, so its Closed/decoder teardown is complete before
+            // LaunchHandler opens the next modal window.
+            App.FastFlags.OriginalProp = new Dictionary<string, object>(App.FastFlags.Prop);
+            App.PendingSettingTasks.Clear();
+            var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
+            Assert(!(bool)animationPolicy.GetValue(settingsWindow)!,
+                "The Settings window must not start the theme GIF decoder during a Back-to-menu handoff.");
+            var ownedImageEditor = new BackgroundFocusWindow(editorTheme, () => { }) { Owner = settingsWindow };
+            settingsWindow.Show();
+            ownedImageEditor.Show();
+            settingsWindow.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            typeof(Bloxstrap.UI.Elements.Settings.MainWindow)
+                .GetMethod("BackToMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(settingsWindow, null);
+            Assert(!ownedImageEditor.IsVisible && !settingsWindow.IsVisible,
+                "Back-to-menu left the owned background editor or Settings window open.");
+            Assert((bool)typeof(Bloxstrap.UI.Elements.Settings.MainWindow)
+                    .GetProperty("ReturnToMenu")!.GetValue(settingsWindow)!,
+                "Back-to-menu did not preserve the request for LaunchHandler to open the menu.");
 
             var modsPage = new ModsPage();
             Assert(modsPage.Content is not null, "The Mods page failed to load.");

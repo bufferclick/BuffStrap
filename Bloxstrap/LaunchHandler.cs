@@ -222,6 +222,7 @@ namespace Bloxstrap
                     window.ShowDialog();
 
                     returnToMenu = window.ReturnToMenu;
+                    App.Logger.WriteLine(LOG_IDENT, $"Settings window closed; ReturnToMenu={returnToMenu}");
                 }
                 else
                 {
@@ -247,18 +248,15 @@ namespace Bloxstrap
                 }
             }
 
-            // The settings lock is released before the menu opens, so picking
-            // Settings in the menu starts a fresh session instead of nesting.
-            // Queue the new dialog after ShowDialog has fully unwound its
-            // dispatcher frame; opening another modal dialog synchronously
-            // from inside a modal dialog close can leave WPF with no active
-            // window while the process remains alive.
+            // ShowDialog has returned and the Settings mutex has been released
+            // at this point. Open the menu directly in the same control flow;
+            // deferring this handoff through Dispatcher.BeginInvoke could leave
+            // the process alive with no window if the dispatcher was blocked
+            // while an owned editor was tearing down.
             if (returnToMenu)
             {
-                if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.HasShutdownStarted)
-                    dispatcher.BeginInvoke(new Action(LaunchMenu), System.Windows.Threading.DispatcherPriority.Normal);
-                else
-                    LaunchMenu();
+                App.Logger.WriteLine(LOG_IDENT, "Settings closed for menu return; opening launch menu");
+                LaunchMenu();
             }
         }
 
@@ -296,9 +294,11 @@ namespace Bloxstrap
 
         public static void LaunchMenu()
         {
+            App.Logger.WriteLine("LaunchHandler::LaunchMenu", "Creating launch menu window");
             var dialog = new LaunchMenuDialog();
             dialog.ShowDialog();
 
+            App.Logger.WriteLine("LaunchHandler::LaunchMenu", $"Launch menu closed with action {dialog.CloseAction}");
             ProcessNextAction(dialog.CloseAction);
         }
 

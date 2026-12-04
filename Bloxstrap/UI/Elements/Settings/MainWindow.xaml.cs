@@ -47,7 +47,7 @@ namespace Bloxstrap.UI.Elements.Settings
 
             viewModel.RequestSaveNoticeEvent += (_, _) => SettingsSavedSnackbar.Show();
             viewModel.RequestCloseWindowEvent += (_, _) => Close();
-            viewModel.RequestBackToMenuEvent += (_, _) => { ReturnToMenu = true; Close(); };
+            viewModel.RequestBackToMenuEvent += (_, _) => BackToMenu();
 
             DataContext = viewModel;
 
@@ -159,6 +159,27 @@ namespace Bloxstrap.UI.Elements.Settings
         public void CloseWindow() => Close();
 
         #endregion INavigationWindow methods
+
+        private void BackToMenu()
+        {
+            ReturnToMenu = true;
+
+            // A page may own a modeless editor (Themes owns the background
+            // focus editor). Close owned windows explicitly before closing
+            // their owner so their Closed handlers and animation teardown run
+            // to completion before LaunchHandler starts the menu window.
+            CloseOwnedWindows(this);
+            Close();
+        }
+
+        private static void CloseOwnedWindows(Window owner)
+        {
+            foreach (Window child in owner.OwnedWindows.Cast<Window>().ToArray())
+            {
+                CloseOwnedWindows(child);
+                child.Close();
+            }
+        }
 
         private void WpfUiWindow_Closing(object sender, CancelEventArgs e)
         {

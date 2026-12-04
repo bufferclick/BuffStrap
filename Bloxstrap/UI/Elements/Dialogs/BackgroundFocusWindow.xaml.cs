@@ -30,6 +30,11 @@ namespace Bloxstrap.UI.Elements.Dialogs
     /// </summary>
     public partial class BackgroundFocusWindow
     {
+        // The two preview controls intentionally use a single static frame.
+        // Do not let the base WpfUiWindow add another animated GIF decoder
+        // behind this editor; the launch menu is the sole animation owner.
+        protected override bool AnimateThemeBackground => false;
+
         private readonly LauncherTheme _theme;
         private readonly Action _changed;
         private readonly Size _imageSize;
