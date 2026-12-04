@@ -453,7 +453,10 @@ namespace Bloxstrap
             if (MD5Hash.FromFile(Paths.Process) == MD5Hash.FromFile(Paths.Application))
                 return;
 
-            if (currentVer is not null && existingVer is not null && Utilities.CompareVersions(currentVer, existingVer) == VersionComparison.LessThan)
+            bool isDowngrade = currentVer is not null && existingVer is not null
+                && Utilities.CompareVersions(currentVer, existingVer) == VersionComparison.LessThan;
+
+            if (isDowngrade)
             {
                 var result = Frontend.ShowMessageBox(
                     Strings.InstallChecker_VersionLessThanInstalled,
@@ -464,18 +467,13 @@ namespace Bloxstrap
                 if (result != MessageBoxResult.Yes)
                     return;
             }
-
-            // silently upgrade version if the command line flag is set or if we're launching from an auto update
-            if (!isAutoUpgrade)
+            else if (!isAutoUpgrade)
             {
-                var result = Frontend.ShowMessageBox(
-                    Strings.InstallChecker_VersionDifferentThanInstalled,
-                    MessageBoxImage.Question,
-                    MessageBoxButton.YesNo
-                );
-
-                if (result != MessageBoxResult.Yes)
-                    return;
+                // A newer (or same-version newer-build) copy replaces the
+                // installed copy and its Start Menu shortcut automatically,
+                // so the shortcut always opens the version you are running.
+                // Only a downgrade asks first.
+                App.Logger.WriteLine(LOG_IDENT, $"Replacing installed copy {existingVer} with {currentVer}");
             }
 
             App.Logger.WriteLine(LOG_IDENT, "Doing upgrade");

@@ -423,13 +423,17 @@ namespace Bloxstrap.Utility
         /// <summary>Keeps the seek bar moving while a track plays.</summary>
         private static void StartTicker()
         {
-            _tick ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            // The handler is attached once, when the timer is created. Attaching
+            // it on every start stacked another handler after each Stop/Play
+            // cycle, so Progress fired more and more often.
+            if (_tick is null)
+            {
+                _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                _tick.Tick += (_, _) => RaiseProgress();
+            }
 
             if (!_tick.IsEnabled)
-            {
-                _tick.Tick += (_, _) => RaiseProgress();
                 _tick.Start();
-            }
         }
 
         private static void RaiseChanged()

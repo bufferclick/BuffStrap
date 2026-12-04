@@ -206,9 +206,38 @@ namespace Bloxstrap.UI.Elements.Base
                     {
                         _animatingWindow = this;
                         _isAnimatingBackground = true;
-                        XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
-                            System.Windows.Media.Animation.RepeatBehavior.Forever);
-                        XamlAnimatedGif.AnimationBehavior.SetSourceUri(image, new Uri(imagePath, UriKind.Absolute));
+
+                        // Show the shared first frame at once so the window
+                        // appears immediately. Starting the GIF decoder here
+                        // on the UI thread can block the window from ever
+                        // appearing for a large GIF (process in Task Manager,
+                        // no window, memory climbing as frames decode).
+                        if (imageSource is not null)
+                            image.Source = imageSource;
+
+                        // The animator decodes every frame, so start it after
+                        // the window is shown instead of during Loaded.
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            // The window may have closed (or lost the
+                            // animation to another window) while waiting.
+                            if (!ReferenceEquals(_animatingWindow, this) || !_isAnimatingBackground)
+                                return;
+
+                            if (!ReferenceEquals(_themeBackgroundImage, image))
+                                return;
+
+                            try
+                            {
+                                XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
+                                    System.Windows.Media.Animation.RepeatBehavior.Forever);
+                                XamlAnimatedGif.AnimationBehavior.SetSourceUri(image, new Uri(imagePath, UriKind.Absolute));
+                            }
+                            catch (Exception ex)
+                            {
+                                App.Logger.WriteLine("WpfUiWindow::ApplyThemeBackground", ex.Message);
+                            }
+                        }, System.Windows.Threading.DispatcherPriority.Background);
                     }
                     else if (imageSource is not null)
                     {
