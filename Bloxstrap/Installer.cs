@@ -535,9 +535,7 @@ namespace Bloxstrap
 
             // BuffStrap has its own v1 version history and install directory. Do not run
             // Fishstrap/Bloxstrap's pre-2.x migrations against BuffStrap's 1.x updates.
-            // Pre-release builds skip this dialog: startup announces them
-            // itself ("BuffStrap has been upgraded to 1.8.2 alpha N").
-            if (!isAutoUpgrade && !App.IsPreReleaseBuild && currentVer is not null)
+            if (!isAutoUpgrade && currentVer is not null)
             {
                 Frontend.ShowMessageBox(
                     string.Format(Strings.InstallChecker_Updated, currentVer),

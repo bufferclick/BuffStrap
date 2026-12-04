@@ -36,10 +36,6 @@ namespace Bloxstrap.Models.Persistable
         // The pre-release reset question is asked once per build, not on every start.
         public string? PreReleasePromptFor { get; set; } = null;
 
-        // The last build the user was told about, so each upgrade is
-        // announced exactly once ("BuffStrap has been upgraded to …").
-        public string? LastSeenVersion { get; set; } = null;
-
         // launcher appearance
         public List<LauncherTheme> Themes { get; set; } = new();
         public string? ActiveThemeName { get; set; } = null;

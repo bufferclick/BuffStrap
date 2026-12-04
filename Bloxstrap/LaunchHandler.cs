@@ -208,40 +208,9 @@ namespace Bloxstrap
         {
             const string LOG_IDENT = "LaunchHandler::LaunchSettings";
 
-            var interlock = TryAcquireSettingsLock();
+            using var interlock = AcquireSettingsLock(LOG_IDENT);
 
-            // Another instance has settings open and is alive to show it:
-            // bring that window forward instead of opening a second one.
-            if (interlock is null && RaiseExistingSettingsWindow())
-            {
-                App.Terminate();
-                return;
-            }
-
-            // No lock, and nothing responsive to raise. If no window exists,
-            // the instance holding the lock is on its way out (window gone,
-            // still tearing down): give it a fair chance to finish, which
-            // the mutex signals the moment it is released. If a window does
-            // exist but did not respond, waiting cannot help — force it.
-            if (interlock is null && FindSettingsWindow() is null)
-                interlock = TryAcquireSettingsLock(TimeSpan.FromSeconds(15));
-
-            if (interlock is null)
-            {
-                App.Logger.WriteLine(LOG_IDENT, "Previous instance would not let go of the settings lock; forcing launch");
-                ForceCloseStaleInstances(LOG_IDENT);
-                interlock = TryAcquireSettingsLock(TimeSpan.FromSeconds(5));
-            }
-
-            if (interlock is null)
-            {
-                App.Logger.WriteLine(LOG_IDENT, "Could not open settings: the settings lock is still held");
-                RaiseExistingSettingsWindow();
-                App.Terminate();
-                return;
-            }
-
-            using (interlock)
+            if (interlock.IsAcquired)
             {
                 bool showAlreadyRunningWarning = Process.GetProcessesByName(App.ProjectName).Length > 1;
 
@@ -250,79 +219,51 @@ namespace Bloxstrap
                 // typically we'd use Show(), but we need to block to ensure IPL stays in scope
                 window.ShowDialog();
             }
+            else
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Found an already existing menu window");
+
+                // Raise the existing window: restore it first if it is
+                // minimized (SetForegroundWindow alone leaves a minimized
+                // window in the taskbar, which also reads as "won't open").
+                var process = FindSettingsWindow();
+
+                if (process is not null)
+                {
+                    var handle = (HWND)process.MainWindowHandle;
+                    PInvoke.ShowWindow(handle, SHOW_WINDOW_CMD.SW_RESTORE);
+                    PInvoke.SetForegroundWindow(handle);
+                }
+                else
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "Existing instance holds the settings lock but has no window to raise");
+                }
+
+                App.Terminate();
+            }
         }
 
-        /// <summary>The settings lock, or null (with the attempt disposed) if
-        /// another instance holds it.</summary>
-        private static InterProcessLock? TryAcquireSettingsLock(TimeSpan timeout = default)
+        /// <summary>
+        /// Takes the settings lock, patiently when the previous instance is
+        /// on its way out. That instance holds the mutex for the whole
+        /// ShowDialog() — including its close teardown, when the window is
+        /// already gone but the process is still stopping music and theme
+        /// work. A relaunch in that gap used to find no lock and no window
+        /// and terminate without a trace: BuffStrap looked like it would not
+        /// open again after being closed. When an existing window can be
+        /// raised instead, this returns at once.
+        /// </summary>
+        private static InterProcessLock AcquireSettingsLock(string logIdent)
         {
-            var interlock = timeout == default
-                ? new InterProcessLock("Settings")
-                : new InterProcessLock("Settings", timeout);
+            var interlock = new InterProcessLock("Settings");
 
-            if (interlock.IsAcquired)
+            if (interlock.IsAcquired || FindSettingsWindow() is not null)
                 return interlock;
 
+            App.Logger.WriteLine(logIdent, "Previous instance is still closing; waiting for it to finish");
+
             interlock.Dispose();
-            return null;
-        }
-
-        /// <summary>
-        /// Raises the running instance's settings window, restoring it first
-        /// if it is minimized (SetForegroundWindow alone leaves a minimized
-        /// window in the taskbar, which also reads as "won't open"). Returns
-        /// false when there is no window, or the window's process is hung —
-        /// the caller then takes the force-launch path instead.
-        /// </summary>
-        private static bool RaiseExistingSettingsWindow()
-        {
-            var process = FindSettingsWindow();
-            if (process is null)
-                return false;
-
-            try
-            {
-                if (!process.Responding)
-                    return false;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-
-            var handle = (HWND)process.MainWindowHandle;
-            PInvoke.ShowWindow(handle, SHOW_WINDOW_CMD.SW_RESTORE);
-            PInvoke.SetForegroundWindow(handle);
-            return true;
-        }
-
-        /// <summary>
-        /// Force-closes other BuffStrap instances that cannot be used: ones
-        /// with no window at all (stuck in teardown, or helpers left behind)
-        /// and ones whose window no longer responds. An instance showing a
-        /// live, responding window is never touched.
-        /// </summary>
-        private static void ForceCloseStaleInstances(string logIdent)
-        {
-            foreach (var process in Utilities.GetProcessesSafe())
-            {
-                try
-                {
-                    if (process.ProcessName != App.ProjectName || process.Id == Environment.ProcessId)
-                        continue;
-
-                    if (process.MainWindowHandle != IntPtr.Zero && process.Responding)
-                        continue;
-
-                    App.Logger.WriteLine(logIdent, $"Force-closing stale BuffStrap instance (PID {process.Id})");
-                    process.Kill();
-                    process.WaitForExit(3000);
-                }
-                catch (Exception ex)
-                {
-                    App.Logger.WriteLine(logIdent, $"Could not force-close a stale instance: {ex.Message}");
-                }
-            }
+            return new InterProcessLock("Settings", TimeSpan.FromSeconds(15));
         }
 
         /// <summary>The running instance's settings window, if it has one.</summary>
