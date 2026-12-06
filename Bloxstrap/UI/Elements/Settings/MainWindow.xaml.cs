@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Bloxstrap.Utility;
 
 using Wpf.Ui.Controls.Interfaces;
 using Wpf.Ui.Mvvm.Contracts;
@@ -26,6 +28,7 @@ namespace Bloxstrap.UI.Elements.Settings
 
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
+        private DateTime _debugGestureExpiresAt;
 
         public MainWindow(bool showAlreadyRunningWarning)
         {
@@ -38,6 +41,13 @@ namespace Bloxstrap.UI.Elements.Settings
 
             InitializeComponent();
             EnableNativeResizeHitTesting = true;
+
+            PreviewKeyDown += DebugPreviewKeyDown;
+            PreviewKeyUp += DebugPreviewKeyUp;
+            PreviewMouseDown += DebugPreviewMouseDown;
+            PreviewMouseUp += DebugPreviewMouseUp;
+            AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(DebugFocusChanged), true);
+            TextCompositionManager.AddPreviewTextInputHandler(this, DebugTextInput);
 
             App.Logger.WriteLine("MainWindow", "Initializing settings window");
 
@@ -72,6 +82,14 @@ namespace Bloxstrap.UI.Elements.Settings
             {
                 INavigationItem? currentPage = RootNavigation.Current;
                 App.State.Prop.LastPage = currentPage?.PageType.FullName!;
+                App.Logger.WriteLine("SettingsNavigation", currentPage?.PageType.FullName ?? "<unknown>");
+
+                if (currentPage?.PageType == typeof(GlobalSettingsPage))
+                    TryStartDebugMode();
+                else if (_debugGestureExpiresAt != DateTime.MinValue)
+                {
+                    _debugGestureExpiresAt = DateTime.MinValue;
+                }
             }
 
             // run scraper
@@ -82,6 +100,57 @@ namespace Bloxstrap.UI.Elements.Settings
                     BuildSearchIndexAutomatically();
                 }, System.Windows.Threading.DispatcherPriority.Background);
             };
+        }
+
+        private void TryStartDebugMode()
+        {
+            if (!App.IsPreReleaseBuild || DateTime.UtcNow > _debugGestureExpiresAt)
+                return;
+
+            _debugGestureExpiresAt = DateTime.MinValue;
+            App.Logger.WriteLine("DebugMode", "Global Settings opened after Alt+D.");
+            if (!DebugConsole.Start())
+                App.Logger.WriteLine("DebugMode", "Could not allocate the debug console.");
+        }
+
+        private void DebugPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            bool isDKey = e.Key == Key.D || (e.Key == Key.System && e.SystemKey == Key.D);
+            if (App.IsPreReleaseBuild && isDKey && (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+            {
+                _debugGestureExpiresAt = DateTime.UtcNow.AddSeconds(10);
+                App.Logger.WriteLine("DebugMode", "Alt+D gesture armed for Global Settings for 10 seconds.");
+            }
+
+            DebugConsole.WriteLine($"[UI] KeyDown key={e.Key}, modifiers={Keyboard.Modifiers}");
+        }
+
+        private void DebugPreviewKeyUp(object sender, KeyEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] KeyUp key={e.Key}, modifiers={Keyboard.Modifiers}");
+
+        private void DebugPreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (gbs.IsMouseOver)
+                TryStartDebugMode();
+
+            DebugConsole.WriteLine($"[UI] MouseDown button={e.ChangedButton}, source={DescribeSource(e.OriginalSource)}");
+        }
+
+        private void DebugPreviewMouseUp(object sender, MouseButtonEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] MouseUp button={e.ChangedButton}, source={DescribeSource(e.OriginalSource)}");
+
+        private void DebugFocusChanged(object sender, KeyboardFocusChangedEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] Focus source={DescribeSource(e.NewFocus)}");
+
+        private void DebugTextInput(object sender, TextCompositionEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] TextInput received (length={e.Text.Length}; content omitted)");
+
+        private static string DescribeSource(object? source)
+        {
+            if (source is FrameworkElement element)
+                return $"{element.GetType().Name} name={element.Name}";
+
+            return source?.GetType().Name ?? "<unknown>";
         }
 
         public void LoadState()

@@ -401,6 +401,17 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             worker.Start();
         }
 
+        private void BackToMainMenu_Click(object sender, RoutedEventArgs e)
+        {
+            // Flush the debounced editor save before leaving this page, then return
+            // to the launcher's home page without closing the Settings window.
+            _saveTimer.Stop();
+            Persist();
+
+            if (Window.GetWindow(this) is MainWindow settingsWindow)
+                settingsWindow.Navigate(typeof(IntegrationsPage));
+        }
+
         private void New_Click(object sender, RoutedEventArgs e)
         {
             _saveTimer.Stop();

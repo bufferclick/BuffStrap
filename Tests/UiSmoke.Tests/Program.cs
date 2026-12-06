@@ -129,6 +129,8 @@ internal static class Program
 
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
+            Assert(themesPage.FindName("BackToMainMenuButton") is Button,
+                "The Themes page is missing its Back to main menu action.");
 
             // Button-fill gradient customization was intentionally removed; the
             // accent remains an independent selection/focus colour.

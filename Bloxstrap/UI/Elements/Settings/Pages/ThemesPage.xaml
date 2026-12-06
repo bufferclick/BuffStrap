@@ -6,6 +6,8 @@
       Title="Themes"
       Scrollable="True">
     <StackPanel Margin="0,0,14,14">
+        <ui:Button x:Name="BackToMainMenuButton" Content="← Back to main menu" HorizontalAlignment="Left" Margin="0,0,0,12"
+                   Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
         <TextBlock Text="Choose a theme, then shape its colours and artwork. Changes preview immediately and are saved automatically."
                    FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         <TextBlock Text="Themes are stored on this PC. Exported .buffstrap files include their assets and are encrypted for sharing."
