@@ -19,14 +19,6 @@ namespace Bloxstrap.UI.Elements.Base
 {
     public abstract class WpfUiWindow : UiWindow
     {
-        #region Drag Variables
-        private bool _isManualDrag;
-        private System.Drawing.Point _dragStartMousePos;
-        private System.Drawing.Point _dragStartWindowPos;
-        private DateTime _hitTime = DateTime.Now;
-        private readonly int _dragDelay = 10;
-        #endregion
-
         private static readonly Brush HitTestableTransparentBackground = CreateHitTestableTransparentBackground();
         private Grid? _themeBackgroundRoot;
         private Border? _themeBackgroundClip;
@@ -372,114 +364,7 @@ namespace Bloxstrap.UI.Elements.Base
             return new IntPtr(hit);
         }
 
-        #region Acrylic Drag Logic
-        // basically, the default acrylic implementation is horrible as it causes a crap ton of lag (on windows 10) when the window is moved
-        // the reason afaik is due to the window being redrawn every single time it moves, which is a no no
-        // so, we're going to do the window moving ourselves.
-        // the drag delay is controlled by the _dragDelay variable (wow). any variable between 5 and 15 should work good.
-        // 5 should not cause that much lag but i'm going to keep it at that for now
-        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
-        {
-            // skip if acrylic is not on
-            if (!App.Settings.Prop.UseAcrylicBackground)
-            {
-                base.OnPreviewMouseLeftButtonDown(e);
-                return;
-            }
-
-            if (e.ClickCount > 1)
-            {
-                base.OnPreviewMouseLeftButtonDown(e);
-                return;
-            }
-
-            var clickedElement = e.OriginalSource as DependencyObject;
-            bool isTitleBarClick = false;
-
-            while (clickedElement != null)
-            {
-                if (clickedElement is System.Windows.Controls.Button || clickedElement is Wpf.Ui.Controls.Button)
-                {
-                    base.OnPreviewMouseLeftButtonDown(e);
-                    return;
-                }
-
-                if (clickedElement is TitleBar)
-                {
-                    isTitleBarClick = true;
-                    break;
-                }
-                // Mouse events from editable text are often sourced from a
-                // ContentElement (for example, a Run inside a TextBox), which is
-                // not valid input to VisualTreeHelper.GetParent. Walk the right
-                // tree for each element type so typing and slider interaction can
-                // never throw out of the preview mouse handler.
-                clickedElement = clickedElement is Visual or System.Windows.Media.Media3D.Visual3D
-                    ? VisualTreeHelper.GetParent(clickedElement)
-                    : LogicalTreeHelper.GetParent(clickedElement);
-            }
-
-            if (isTitleBarClick)
-            {
-                _isManualDrag = true;
-
-                PInvoke.GetCursorPos(out _dragStartMousePos);
-
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                PInvoke.GetWindowRect((HWND)hwnd, out RECT rect);
-                _dragStartWindowPos = new System.Drawing.Point { X = rect.left, Y = rect.top };
-
-                this.CaptureMouse();
-                e.Handled = true;
-                return;
-            }
-
-            base.OnPreviewMouseLeftButtonDown(e);
-        }
-
-        protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
-        {
-            if (_isManualDrag)
-            {
-                _isManualDrag = false;
-                this.ReleaseMouseCapture();
-                e.Handled = true;
-            }
-            base.OnPreviewMouseLeftButtonUp(e);
-        }
-
-        protected override void OnLostMouseCapture(MouseEventArgs e)
-        {
-            // If focus changes or a control takes capture during a drag, never leave
-            // the window in a state that consumes the next click.
-            _isManualDrag = false;
-            base.OnLostMouseCapture(e);
-        }
-
-        protected override void OnPreviewMouseMove(MouseEventArgs e)
-        {
-            if (_isManualDrag && this.IsMouseCaptured)
-            {
-                if ((DateTime.Now - _hitTime).TotalMilliseconds < _dragDelay)
-                    return;
-
-                _hitTime = DateTime.Now;
-
-                PInvoke.GetCursorPos(out System.Drawing.Point pt);
-
-                int deltaX = pt.X - _dragStartMousePos.X;
-                int deltaY = pt.Y - _dragStartMousePos.Y;
-
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                PInvoke.GetWindowRect((HWND)hwnd, out Windows.Win32.Foundation.RECT rect);
-
-                int width = rect.right - rect.left;
-                int height = rect.bottom - rect.top;
-
-                PInvoke.MoveWindow((HWND)hwnd, _dragStartWindowPos.X + deltaX, _dragStartWindowPos.Y + deltaY, width, height, true);
-            }
-            base.OnPreviewMouseMove(e);
-        }
-        #endregion
+        // Let WPF-UI/Windows run the native title-bar move loop. Manual MoveWindow
+        // calls from mouse-move used stale bounds and conflicted with resize hit testing.
     }
 }

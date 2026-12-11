@@ -11,14 +11,19 @@ tag="${2:?tag required}"
 primary="${3:?url required}"
 zip="${4:-}"
 
-# Changelog: everything since the previous tag, one "+ " line each in a diff
-# code block, which Discord colours green.
-previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
-
-# Alpha.33 is a feature-focused update; publish its actual user-facing changes
-# rather than whichever internal commit subjects happen to be in the tag range.
+# Alpha.33 announcement: concise, categorized, and limited to player-facing changes.
 if [ "$tag" = "v1.8.2-alpha.33" ]; then
-  raw=$'Theme editor: custom theme management, live preview, colors and gradients\nGlass-style panel opacity and smooth background opacity\nBackground fit, zoom, focal positioning and animated GIF support\nTheme icon, font and looping soundtrack assets with encrypted import/export\nSettings → Themes back-to-main-menu action\nAlpha-only Alt+D → Global Settings debug console and shareable diagnostic log'
+  raw=$'Added
+Custom theme editor with live colour, gradient, panel, and background controls
+Background image editor with fit, zoom, focal positioning, and GIF support
+Theme asset import/export for icons, fonts, and looping music
+Back-to-main-menu action on Settings → Themes
+Alpha debug console and shareable diagnostic log
+Fixed
+Theme background rendering and opacity control
+Settings-to-menu navigation and window resizing
+Removed
+Manual title-bar window dragging that conflicted with native resize'
 else
   raw=""
 fi

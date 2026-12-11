@@ -6,8 +6,6 @@
       Title="Themes"
       Scrollable="True">
     <StackPanel Margin="0,0,14,14">
-        <ui:Button x:Name="BackToMainMenuButton" Content="← Back to main menu" HorizontalAlignment="Left" Margin="0,0,0,12"
-                   Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
         <TextBlock Text="Choose a theme, then shape its colours and artwork. Changes preview immediately and are saved automatically."
                    FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         <TextBlock Text="Themes are stored on this PC. Exported .buffstrap files include their assets and are encrypted for sharing."
@@ -210,7 +208,7 @@
                                 <TextBlock Text="Background opacity" Width="112" VerticalAlignment="Center" FontSize="12" />
                                 <Slider x:Name="OpacitySlider" Width="190" Minimum="0" Maximum="1" TickFrequency="0.05"
                                         IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Value="0.35" ValueChanged="Opacity_Changed"
-                                        AutomationProperties.Name="Background opacity" />
+                                        AutomationProperties.Name="Background opacity" ToolTip="0% is invisible; 100% is fully visible" />
                                 <TextBlock x:Name="OpacityText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
                             </WrapPanel>
                         </StackPanel>
@@ -292,5 +290,7 @@
                 </Popup>
             </StackPanel>
         </Grid>
+        <ui:Button x:Name="BackToMainMenuButton" Content="← Back to main menu" HorizontalAlignment="Left" Margin="0,14,0,0"
+                   Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
     </StackPanel>
 </ui:UiPage>
