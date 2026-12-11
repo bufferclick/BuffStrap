@@ -1,0 +1,42 @@
+name: Announce alpha test update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send update to the alpha testers channel
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_ALPHA_WEBHOOK }}
+          COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$WEBHOOK" ]]; then
+            echo "::error::DISCORD_ALPHA_WEBHOOK is not configured; refusing to send to any other channel."
+            exit 1
+          fi
+
+          short_commit="${COMMIT:0:7}"
+          content=$(jq -n --arg text "BuffStrap alpha.32 test update is ready on GitHub. This build adds the completed theme editor features (gradients, glass panel opacity, image fit/focus/zoom, GIF backgrounds, theme assets and import/export), plus the Themes-page Back to main menu action and alpha-only debug console. Build commit: ${short_commit}. Download/check the GitHub Actions artifact here: https://github.com/bufferclick/BuffStrap/actions/runs/${RUN_ID}" '{content: $text}')
+
+          separator='?'
+          [[ "$WEBHOOK" == *\?* ]] && separator='&'
+          status=$(curl --silent --show-error --output /tmp/discord-response.json --write-out '%{http_code}' \
+            --request POST --header 'Content-Type: application/json' --data "$content" \
+            "${WEBHOOK}${separator}wait=true" 2>/tmp/discord-curl-error.txt) || {
+              echo "::error::Could not contact the alpha Discord webhook; response details were withheld."
+              exit 1
+            }
+          if [[ "$status" != "200" ]]; then
+            echo "::error::Alpha Discord webhook returned HTTP ${status}; response details were withheld."
+            exit 1
+          fi
+          message_id=$(jq -r '.id // "unknown"' /tmp/discord-response.json)
+          echo "::notice::Alpha channel announcement sent successfully (message id ${message_id})."
