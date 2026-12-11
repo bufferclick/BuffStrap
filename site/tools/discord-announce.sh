@@ -15,6 +15,14 @@ zip="${4:-}"
 # code block, which Discord colours green.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
 
+# Alpha.33 is a feature-focused update; publish its actual user-facing changes
+# rather than whichever internal commit subjects happen to be in the tag range.
+if [ "$tag" = "v1.8.2-alpha.33" ]; then
+  raw=$'Theme editor: custom theme management, live preview, colors and gradients\nGlass-style panel opacity and smooth background opacity\nBackground fit, zoom, focal positioning and animated GIF support\nTheme icon, font and looping soundtrack assets with encrypted import/export\nSettings → Themes back-to-main-menu action\nAlpha-only Alt+D → Global Settings debug console and shareable diagnostic log'
+else
+  raw=""
+fi
+
 # Merge subjects and version bumps tell a player nothing, so they never appear.
 unnoise() {
   grep -Ev '^Merge (pull request|branch|remote-tracking)' \
@@ -23,9 +31,9 @@ unnoise() {
     || true
 }
 
-if [ -n "$previous" ]; then
+if [ -z "$raw" ] && [ -n "$previous" ]; then
   raw=$(git log --no-merges --pretty='%s' "${previous}..${tag}" | unnoise | head -10)
-else
+elif [ -z "$raw" ]; then
   # No earlier tag is reachable from this build (or it is the first one), so the
   # most recent real work stands in for it instead of a single merge line.
   raw=$(git log -n 15 --no-merges --pretty='%s' "$tag" | unnoise | head -10)

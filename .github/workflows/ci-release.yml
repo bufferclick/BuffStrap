@@ -201,6 +201,13 @@ jobs:
 
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
+
+            **What's new in alpha.33**
+            - Rebuilt theme editor with live preview, custom theme management, gradients, and glass-style panel opacity.
+            - Background image fit (Cover / Contain / Fill), zoom, focus positioning, smooth opacity control, and animated GIF support.
+            - Theme icon, font, and looping soundtrack assets, plus encrypted `.buffstrap` import/export.
+            - Back to main menu action from Settings → Themes.
+            - Alpha-only debug console: press Alt+D, then open Global Settings. It logs app and UI diagnostics without recording typed text or control values.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 
@@ -236,7 +243,6 @@ jobs:
         continue-on-error: true
         env:
           WEBHOOK: ${{ secrets.DISCORD_ALPHA_WEBHOOK }}
-          FALLBACK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
           TAG: ${{ github.ref_name }}
         run: |
           # One announcement per build, ever. The tag is recorded in
@@ -248,12 +254,8 @@ jobs:
           fi
 
           if [ -z "$WEBHOOK" ]; then
-            if [ -z "$FALLBACK" ]; then
-              echo "::error title=Discord::Neither DISCORD_ALPHA_WEBHOOK nor DISCORD_STABLE_WEBHOOK is set, so no alpha announcement was sent."
-              exit 0
-            fi
-            echo "DISCORD_ALPHA_WEBHOOK is not set; using the stable webhook."
-            WEBHOOK="$FALLBACK"
+            echo "::error title=Discord::DISCORD_ALPHA_WEBHOOK is not set; refusing to send an alpha announcement to any other channel."
+            exit 1
           fi
           page="${BUILD_PAGE:-https://buff.is-cool.dev/alpha/}"
           zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
