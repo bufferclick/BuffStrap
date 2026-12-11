@@ -13,8 +13,8 @@
 
         <Grid Margin="0,18,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="220" />
-                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="190" />
+                <ColumnDefinition Width="*" MinWidth="0" />
             </Grid.ColumnDefinitions>
 
             <StackPanel>
@@ -67,22 +67,24 @@
                 <ui:Button Content="New theme" Icon="Add16" Margin="0,10,0,0" Click="New_Click" HorizontalAlignment="Left" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Margin="20,0,0,0">
+            <StackPanel Grid.Column="1" Margin="12,0,0,0">
                 <TextBlock x:Name="PresetNotice" Text="Default is built in and read-only. Duplicate it to save your own version."
                            FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
-                <Grid>
+                <Grid x:Name="ThemeCardsGrid" SizeChanged="ThemeCardsGrid_SizeChanged">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="280" />
-                        <ColumnDefinition Width="*" MinWidth="280" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Column="0" Grid.Row="0" Margin="0,0,10,10" Padding="14" CornerRadius="10"
+                    <Border x:Name="IdentityCard" Grid.Column="0" Grid.Row="0" Margin="0,0,10,10" Padding="14" CornerRadius="10"
                             BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             Background="{DynamicResource ApplicationBackgroundBrush}">
                         <StackPanel>
@@ -109,7 +111,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="1" Grid.Row="0" Margin="0,0,0,10" Padding="14" CornerRadius="10"
+                    <Border x:Name="PanelCard" Grid.Column="1" Grid.Row="0" Margin="0,0,0,10" Padding="14" CornerRadius="10"
                             BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             Background="{DynamicResource ApplicationBackgroundBrush}">
                         <StackPanel>
@@ -127,10 +129,10 @@
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                             <WrapPanel Margin="0,8,0,0">
-                                <TextBlock Text="Glass / panel opacity" Width="125" VerticalAlignment="Center" FontSize="12" />
-                                <Slider x:Name="PanelOpacitySlider" Width="150" Minimum="0.35" Maximum="1" TickFrequency="0.05"
-                                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="PanelOpacity_Changed"
-                                        AutomationProperties.Name="Glass panel opacity" />
+                                <TextBlock Text="Glass transparency" Width="125" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="PanelOpacitySlider" Width="150" Minimum="0" Maximum="100" TickFrequency="5"
+                                        IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ValueChanged="PanelOpacity_Changed"
+                                        AutomationProperties.Name="Glass transparency" ToolTip="100% keeps a faint glass tint visible" />
                                 <TextBlock x:Name="PanelOpacityText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
                             </WrapPanel>
 
@@ -153,17 +155,17 @@
                             </WrapPanel>
                             <TextBlock x:Name="BackgroundGradientText" Margin="0,5,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <WrapPanel Margin="0,8,0,0">
                                 <TextBlock Text="Angle" Width="44" VerticalAlignment="Center" FontSize="12" />
                                 <Slider x:Name="BackgroundAngleSlider" Width="180" Minimum="0" Maximum="360" TickFrequency="15"
                                         IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="BackgroundAngle_Changed"
                                         AutomationProperties.Name="Background gradient angle" />
                                 <TextBlock x:Name="BackgroundAngleText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="0" Grid.Row="1" Margin="0,0,10,10" Padding="14" CornerRadius="10"
+                    <Border x:Name="BackgroundCard" Grid.Column="0" Grid.Row="1" Margin="0,0,10,10" Padding="14" CornerRadius="10"
                             BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             Background="{DynamicResource ApplicationBackgroundBrush}">
                         <StackPanel>
@@ -172,6 +174,7 @@
                                        FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <WrapPanel Margin="0,8,0,8">
                                 <ui:Button Content="Choose image or GIF" Click="PickBackground_Click" />
+                                <ui:Button Content="Adjust image" Margin="8,0,0,0" Click="OpenImageEditor_Click" />
                                 <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearBackground_Click" />
                             </WrapPanel>
                             <TextBlock x:Name="BackgroundText" Margin="0,0,0,8" FontSize="11" TextTrimming="CharacterEllipsis"
@@ -214,7 +217,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="1" Grid.Row="1" Margin="0,0,0,10" Padding="14" CornerRadius="10"
+                    <Border x:Name="AssetsCard" Grid.Column="1" Grid.Row="1" Margin="0,0,0,10" Padding="14" CornerRadius="10"
                             BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             Background="{DynamicResource ApplicationBackgroundBrush}">
                         <StackPanel>
@@ -230,7 +233,7 @@
                             </WrapPanel>
                             <TextBlock Text="FONT" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                             <WrapPanel Margin="0,7,0,0">
-                                <ComboBox x:Name="FontBox" Width="210" IsEditable="False" MaxDropDownHeight="320"
+                                <ComboBox x:Name="FontBox" Width="170" IsEditable="False" MaxDropDownHeight="320"
                                           AutomationProperties.Name="Font" SelectionChanged="FontBox_SelectionChanged">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
@@ -261,7 +264,8 @@
                         <TextBlock Text="A real button, accent marker and panel preview update with the theme."
                                    FontSize="11" Margin="0,4,0,8" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                         <WrapPanel VerticalAlignment="Center">
-                            <ui:Button Content="Example themed button" Appearance="Primary" />
+                            <ui:Button Content="Example themed button" Appearance="Primary"
+                                       Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                             <Border Margin="10,0,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1"
                                     BorderBrush="{DynamicResource SystemAccentBrush}"
                                     Background="{DynamicResource ControlFillColorSecondaryBrush}">
@@ -290,7 +294,5 @@
                 </Popup>
             </StackPanel>
         </Grid>
-        <ui:Button x:Name="BackToMainMenuButton" Content="← Back to main menu" HorizontalAlignment="Left" Margin="0,14,0,0"
-                   Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
     </StackPanel>
 </ui:UiPage>

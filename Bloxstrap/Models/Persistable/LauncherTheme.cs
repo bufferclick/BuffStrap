@@ -19,7 +19,7 @@ namespace Bloxstrap.Models.Persistable
 
         /// <summary>Background of settings panels and dialogs.</summary>
         public string? PanelColor { get; set; }
-        /// <summary>Opacity of panel surfaces over the background artwork (lower values create a glass effect).</summary>
+        /// <summary>Glass transparency percentage of panel surfaces (100% retains a faint visible tint).</summary>
         public double PanelOpacity { get; set; } = 0.88;
 
         /// <summary>Optional two-stop backdrop gradient, used when no image is selected.</summary>

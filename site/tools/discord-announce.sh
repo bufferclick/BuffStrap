@@ -13,15 +13,20 @@ zip="${4:-}"
 
 # Include a concise player-facing changelog for this release.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
-if [ "$tag" = "v1.8.2-alpha.34" ]; then
-  raw=$'Fixed
-Window resizing and title-bar dragging glitches
-Clarified background image opacity: 0% invisible, 100% fully visible
-Restored background image fit, zoom, and focus editor controls
-Moved Back to main menu to the bottom of the Themes page
-Fixed narrow custom message-box layout
+if [ "$tag" = "v1.8.2-alpha.35" ]; then
+  raw=$'Added
+Back to main menu beside Test Mode in the Settings footer
+Image adjustment window opens when choosing a background
+F11 fullscreen toggle for windows
+Fixed
+Glass transparency works without a custom panel colour and retains a faint tint at 100%
+Background image fills the window and gradient colours match their selected swatches
+Modeless account and favorites windows keep the main menu interactive
+Responsive Themes layout, startup theme application, and default centered window placement
+Font changes no longer reset the accent colour
+New theme starts from clean defaults instead of copying the current theme
 Removed
-Manual title-bar window movement that conflicted with native resizing'
+Remembered Settings window position and last-opened page'
 else
   raw=""
 fi

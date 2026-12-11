@@ -328,6 +328,9 @@ namespace Bloxstrap.Utility
         {
             try
             {
+                // Accent.Apply resets WPF-UI's derived accent/text brushes, so reapply
+                // the user's accent and a contrast-safe foreground after every restyle.
+                SetAccent(AccentColor);
                 PaintPanelBrush(theme);
             }
             catch (Exception ex)
@@ -341,18 +344,18 @@ namespace Bloxstrap.Utility
             var resources = Application.Current?.Resources;
             if (resources is null) return;
 
-            if (ParseColour(theme?.PanelColor) is not Color panel)
-            {
-                resources.Remove("ApplicationBackgroundBrush");
-                resources.Remove("SolidBackgroundFillColorBaseBrush");
-                resources.Remove("SolidBackgroundFillColorSecondaryBrush");
-                return;
-            }
+            Color panel = ParseColour(theme?.PanelColor) ??
+                (App.Settings.Prop.Theme.GetFinal() == Enums.Theme.Light
+                    ? Color.FromRgb(0xF3, 0xF3, 0xF3)
+                    : Color.FromRgb(0x20, 0x20, 0x20));
 
-            double opacity = Math.Clamp(theme?.PanelOpacity ?? 0.88, 0, 1);
-            resources["ApplicationBackgroundBrush"] = Solid(panel, opacity);
-            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel, opacity);
-            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06), opacity);
+            // The control is a glass-transparency percentage. At 100% retain a
+            // faint 12% tint instead of letting content disappear completely.
+            double transparency = Math.Clamp(theme?.PanelOpacity ?? 0.88, 0, 1);
+            double surfaceOpacity = Math.Max(0.12, 1 - transparency * 0.88);
+            resources["ApplicationBackgroundBrush"] = Solid(panel, surfaceOpacity);
+            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel, surfaceOpacity);
+            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06), surfaceOpacity);
         }
 
         private static Color Lighten(Color colour, double amount) => Color.FromRgb(
@@ -377,7 +380,7 @@ namespace Bloxstrap.Utility
                 new Point(0.5 - dx, 0.5 - dy),
                 new Point(0.5 + dx, 0.5 + dy))
             {
-                ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
+                ColorInterpolationMode = ColorInterpolationMode.SRgbLinearInterpolation
             };
             brush.Freeze();
             return brush;
@@ -465,6 +468,17 @@ namespace Bloxstrap.Utility
             resources["SystemAccentColorSecondary"] = accent;
             resources["SystemAccentColorPrimaryBrush"] = brush;
             resources["SystemAccentColorSecondaryBrush"] = brush;
+
+            static double Linear(byte channel)
+            {
+                double value = channel / 255.0;
+                return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            }
+
+            double luminance = 0.2126 * Linear(accent.R) + 0.7152 * Linear(accent.G) + 0.0722 * Linear(accent.B);
+            var contrastBrush = Solid(luminance > 0.179 ? Colors.Black : Colors.White);
+            resources["TextOnAccentFillColorPrimaryBrush"] = contrastBrush;
+            resources["TextOnAccentFillColorSecondaryBrush"] = contrastBrush;
         }
 
         /// <summary>Repaints windows that are already open, so a change shows at once.</summary>
@@ -490,6 +504,8 @@ namespace Bloxstrap.Utility
                 window.InvalidateVisual();
             }
         }
+
+        public static void ApplyFontAndIconOnly(LauncherTheme? theme) => ApplyFontAndIcon(theme);
 
         private static void ApplyFontAndIcon(LauncherTheme? theme)
         {
@@ -615,14 +631,7 @@ namespace Bloxstrap.Utility
                 _backgroundSource = null;
                 _backgroundBrush = null;
 
-                // GIF animation is hosted by XamlAnimatedGif in a dedicated Image
-                // visual behind each window's content. Static images are decoded
-                // once off-thread and shared as a frozen bitmap.
-                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
-                {
-                    RefreshWindows(restyle: false);
-                    return;
-                }
+                bool isGif = String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase);
 
                 // The saved theme is applied during startup before any windows are
                 // constructed. Decode a bounded-size bitmap now so the first window
@@ -646,6 +655,14 @@ namespace Bloxstrap.Utility
                     {
                         App.Logger.WriteLine("ThemeManager::StartupBackground", ex.Message);
                     }
+                }
+
+                // Once windows exist, animated GIFs are owned by each window's
+                // animation behavior; the startup first frame above avoids a flash.
+                if (isGif)
+                {
+                    RefreshWindows(restyle: false);
+                    return;
                 }
 
                 RefreshWindows(restyle: false);
@@ -684,7 +701,7 @@ namespace Bloxstrap.Utility
                 double angle = Math.Clamp(theme?.BackgroundGradientAngle ?? 45, 0, 360);
                 _backgroundBrush = DitherGradient(
                     Gradient(first, last, angle),
-                    Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1));
+                    1);
             }
 
             RefreshWindows(restyle: false);
@@ -900,7 +917,7 @@ namespace Bloxstrap.Utility
             if (IsPreset(theme.Name)) theme.Name += " (imported)";
 
             theme.BackgroundOpacity = Math.Clamp(theme.BackgroundOpacity, 0, 1);
-            theme.PanelOpacity = Math.Clamp(theme.PanelOpacity, 0.35, 1);
+            theme.PanelOpacity = Math.Clamp(theme.PanelOpacity, 0, 1);
             theme.BackgroundFit = theme.BackgroundFit is "Contain" or "Fill" ? theme.BackgroundFit : "Cover";
             theme.BackgroundZoom = Math.Clamp(theme.BackgroundZoom, 0.5, 3);
             theme.ButtonGradientAngle = Math.Clamp(theme.ButtonGradientAngle, 0, 360);

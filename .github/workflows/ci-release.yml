@@ -202,12 +202,12 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.34**
-            - Fixed window resize and title-bar dragging glitches; removed custom manual window movement.
-            - Clarified background image opacity: 0% is invisible and 100% is fully visible.
-            - Restored the background image fit, zoom, and focus editor controls.
-            - Moved Back to main menu to the bottom of the Themes page beside the other actions.
-            - Fixed the narrow custom message-box layout.
+            **What's new in alpha.35**
+            - Added the Back to main menu button beside Test Mode in the Settings footer and an image-adjustment window when choosing a background.
+            - Added F11 fullscreen toggling and responsive Themes layout; Settings now opens centered rather than restoring an old location.
+            - Fixed glass transparency without requiring a custom panel colour; 100% retains a faint tint.
+            - Fixed background coverage and gradient colors, modeless account/favorites windows, and font changes resetting the accent.
+            - New themes now start from clean defaults instead of copying the selected theme.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 

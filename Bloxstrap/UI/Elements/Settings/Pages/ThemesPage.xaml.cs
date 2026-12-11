@@ -54,10 +54,12 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private bool _built;
         private bool _isPreset;
         private bool _focusDragging;
+        private bool? _cardsStacked;
         private string? _focusPreviewPath;
 
         /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
         private string? _savedName;
+        private Bloxstrap.UI.Elements.Dialogs.BackgroundFocusWindow? _imageEditor;
 
         public ThemesPage()
         {
@@ -68,6 +70,36 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         }
 
         // ------------------------------------------------------------- list
+
+        private void ThemeCardsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            bool stacked = e.NewSize.Width < 620;
+            if (_cardsStacked == stacked)
+                return;
+
+            _cardsStacked = stacked;
+            if (stacked)
+            {
+                ThemeCardsGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+                ThemeCardsGrid.ColumnDefinitions[1].Width = new GridLength(0);
+                Grid.SetColumn(IdentityCard, 0); Grid.SetRow(IdentityCard, 0);
+                Grid.SetColumn(PanelCard, 0); Grid.SetRow(PanelCard, 1);
+                Grid.SetColumn(BackgroundCard, 0); Grid.SetRow(BackgroundCard, 2);
+                Grid.SetColumn(AssetsCard, 0); Grid.SetRow(AssetsCard, 3);
+                IdentityCard.Margin = PanelCard.Margin = BackgroundCard.Margin = AssetsCard.Margin = new Thickness(0, 0, 0, 10);
+            }
+            else
+            {
+                ThemeCardsGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+                ThemeCardsGrid.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+                Grid.SetColumn(IdentityCard, 0); Grid.SetRow(IdentityCard, 0);
+                Grid.SetColumn(PanelCard, 1); Grid.SetRow(PanelCard, 0);
+                Grid.SetColumn(BackgroundCard, 0); Grid.SetRow(BackgroundCard, 1);
+                Grid.SetColumn(AssetsCard, 1); Grid.SetRow(AssetsCard, 1);
+                IdentityCard.Margin = BackgroundCard.Margin = new Thickness(0, 0, 10, 10);
+                PanelCard.Margin = AssetsCard.Margin = new Thickness(0, 0, 0, 10);
+            }
+        }
 
         private void RefreshAll()
         {
@@ -112,6 +144,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             // Anything pending belongs to the theme being left behind.
             _saveTimer.Stop();
+            _imageEditor?.Close();
 
             _isPreset = entry.IsPreset;
             _savedName = entry.IsPreset ? null : entry.Name;
@@ -141,8 +174,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             var panel = ParseColour(_draft.PanelColor ?? "#202020");
             PanelSwatch.Background = new SolidColorBrush(panel);
             PanelText.Text = _draft.PanelColor?.ToUpperInvariant() ?? "Default";
-            PanelOpacitySlider.Value = Math.Clamp(_draft.PanelOpacity, 0.35, 1);
-            PanelOpacityText.Text = $"{(int)Math.Round(_draft.PanelOpacity * 100)}%";
+            PanelOpacitySlider.Value = Math.Clamp(_draft.PanelOpacity, 0, 1) * 100;
+            PanelOpacityText.Text = $"{(int)Math.Round(PanelOpacitySlider.Value)}%";
 
             var backgroundStart = ParseColour(_draft.BackgroundStartColor ?? "#202020");
             var backgroundEnd = ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020");
@@ -288,8 +321,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         {
             if (_loading || PanelOpacityText is null) return;
 
-            _draft.PanelOpacity = Math.Clamp(e.NewValue, 0.35, 1);
-            PanelOpacityText.Text = $"{(int)Math.Round(_draft.PanelOpacity * 100)}%";
+            _draft.PanelOpacity = Math.Clamp(e.NewValue / 100.0, 0, 1);
+            PanelOpacityText.Text = $"{(int)Math.Round(e.NewValue)}%";
             ThemeManager.PreviewBrushes(_draft);
             QueueSave();
         }
@@ -455,26 +488,13 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             worker.Start();
         }
 
-        private void BackToMainMenu_Click(object sender, RoutedEventArgs e)
-        {
-            // Flush the debounced editor save before leaving this page, then return
-            // to the launcher's home page without closing the Settings window.
-            _saveTimer.Stop();
-            Persist();
-
-            if (Window.GetWindow(this) is MainWindow settingsWindow)
-                settingsWindow.ReturnToMainMenu();
-        }
-
         private void New_Click(object sender, RoutedEventArgs e)
         {
             _saveTimer.Stop();
             _isPreset = false;
 
-            // Starts from what is on screen, so pressing New theme never changes
-            // the look the owner just set up.
-            _draft = _draft.Clone();
-            _draft.Name = NextName();
+            // Start from defaults rather than cloning the selected theme.
+            _draft = new LauncherTheme { Name = NextName() };
 
             if (!ThemeManager.Store(_draft.Clone()))
             {
@@ -602,14 +622,51 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             if (dialog.ShowDialog() != true) return;
 
+            _imageEditor?.Close();
             _draft.BackgroundImage = dialog.FileName;
+            _draft.BackgroundOpacity = 1;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
+            OpenImageEditor_Click(this, new RoutedEventArgs());
+        }
+
+        private void OpenImageEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (String.IsNullOrWhiteSpace(_draft.BackgroundImage) || !File.Exists(_draft.BackgroundImage))
+            {
+                Frontend.ShowMessageBox("Choose an image or GIF first.", MessageBoxImage.Information);
+                return;
+            }
+
+            if (_imageEditor is not null)
+            {
+                if (_imageEditor.WindowState == WindowState.Minimized)
+                    _imageEditor.WindowState = WindowState.Normal;
+                _imageEditor.Activate();
+                return;
+            }
+
+            _imageEditor = new Bloxstrap.UI.Elements.Dialogs.BackgroundFocusWindow(_draft, () =>
+            {
+                ThemeManager.RefreshBackgroundPosition(_draft);
+                UpdatePlacementText();
+                QueueSave();
+            }) { Owner = Window.GetWindow(this) };
+            _imageEditor.Closed += (_, _) => _imageEditor = null;
+            _imageEditor.Show();
+        }
+
+        public void FlushPendingSave()
+        {
+            _saveTimer.Stop();
+            Persist();
+            _imageEditor?.Close();
         }
 
         private void ClearBackground_Click(object sender, RoutedEventArgs e)
         {
+            _imageEditor?.Close();
             _draft.BackgroundImage = null;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
@@ -721,7 +778,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.FontFamily = null;
 
             BuildFontList();
-            ThemeManager.ApplySilently(_draft);
+            ThemeManager.ApplyFontAndIconOnly(_draft);
             QueueSave();
             UpdateFields();
         }
@@ -734,7 +791,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _draft.FontPath = null;
             _draft.FontFamily = choice.Source;
 
-            ThemeManager.ApplySilently(_draft);
+            ThemeManager.ApplyFontAndIconOnly(_draft);
             QueueSave();
             UpdateFields();
         }

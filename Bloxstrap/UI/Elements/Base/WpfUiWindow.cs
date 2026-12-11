@@ -299,6 +299,40 @@ namespace Bloxstrap.UI.Elements.Base
             _themeBackgroundImage.RenderTransform = new TranslateTransform(translateX, translateY);
         }
 
+        private bool _isFullscreen;
+        private ResizeMode _resizeModeBeforeFullscreen;
+        private WindowStyle _windowStyleBeforeFullscreen;
+        private WindowState _windowStateBeforeFullscreen;
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if (e.Key == Key.F11)
+            {
+                if (_isFullscreen)
+                {
+                    WindowState = _windowStateBeforeFullscreen;
+                    WindowStyle = _windowStyleBeforeFullscreen;
+                    ResizeMode = _resizeModeBeforeFullscreen;
+                    _isFullscreen = false;
+                }
+                else
+                {
+                    _windowStateBeforeFullscreen = WindowState;
+                    _windowStyleBeforeFullscreen = WindowStyle;
+                    _resizeModeBeforeFullscreen = ResizeMode;
+                    _isFullscreen = true;
+                    WindowStyle = WindowStyle.None;
+                    ResizeMode = ResizeMode.NoResize;
+                    WindowState = WindowState.Maximized;
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            base.OnPreviewKeyDown(e);
+        }
+
         protected override void OnSourceInitialized(EventArgs e)
         {
             if (App.Settings.Prop.WPFSoftwareRender || App.LaunchSettings.NoGPUFlag.Active)

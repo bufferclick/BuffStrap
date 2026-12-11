@@ -133,8 +133,9 @@ internal static class Program
 
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
-            Assert(themesPage.FindName("BackToMainMenuButton") is Button,
-                "The Themes page is missing its Back to main menu action.");
+            var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
+            Assert(settingsWindow.FindName("BackToMainMenuButton") is Button,
+                "The Settings footer is missing its Back to main menu action.");
 
             // Button-fill gradient customization was intentionally removed; the
             // accent remains an independent selection/focus colour.
@@ -149,8 +150,14 @@ internal static class Program
             mixed.PanelOpacity = 0.62;
             Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
             Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush panelBrush
-                && Math.Abs(panelBrush.Opacity - 0.62) < 0.01,
-                "Glass panel opacity did not update the shared panel brush.");
+                && Math.Abs(panelBrush.Opacity - (1 - 0.62 * 0.88)) < 0.01,
+                "Glass transparency did not map to a translucent panel brush.");
+            mixed.PanelColor = null;
+            mixed.PanelOpacity = 1;
+            Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
+            Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush faintGlass
+                && faintGlass.Opacity >= 0.12 && faintGlass.Opacity <= 0.13,
+                "100% glass transparency removed the faint surface tint when no panel color was selected.");
             Bloxstrap.Utility.ThemeManager.SetBackgroundOpacity(mixed, 0.6);
             Assert(mixed.BackgroundOpacity == 0.6, "Changing opacity without an image did not update the gradient safely.");
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");

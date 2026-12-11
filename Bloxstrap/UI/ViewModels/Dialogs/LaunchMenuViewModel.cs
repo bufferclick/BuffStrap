@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Linq;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 
@@ -62,8 +64,27 @@ namespace Bloxstrap.UI.ViewModels.Installer
 
         private void LaunchRoblox() => CloseWindowRequest?.Invoke(this, NextAction.LaunchRoblox);
 
-        private void LaunchFavorites() => new FavoritesWindow().ShowDialog();
+        private void LaunchFavorites() => ShowModelessOwnedWindow<FavoritesWindow>();
 
-        private void LaunchAccounts() => new AccountsWindow().ShowDialog();
+        private void LaunchAccounts() => ShowModelessOwnedWindow<AccountsWindow>();
+
+        private static void ShowModelessOwnedWindow<T>() where T : Window, new()
+        {
+            var existing = Application.Current.Windows.OfType<T>().FirstOrDefault();
+            if (existing is not null)
+            {
+                if (existing.WindowState == WindowState.Minimized)
+                    existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            var window = new T
+            {
+                Owner = Application.Current.Windows.OfType<LaunchMenuDialog>().FirstOrDefault()
+            };
+            window.Show();
+            window.Activate();
+        }
     }
 }
