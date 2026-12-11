@@ -108,7 +108,7 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:ToggleSwitch IsChecked="{Binding TestModeEnabled, Mode=TwoWay}" />
                     <TextBlock Padding="12,0,0,0" Text="{x:Static resources:Strings.Menu_TestMode}" VerticalAlignment="Center" FontSize="14" />
-                    <ui:Button Content="Back to main menu" Appearance="Primary" Margin="18,0,0,0"
+                    <ui:Button x:Name="BackToMainMenuButton" Content="Back to main menu" Appearance="Primary" Margin="18,0,0,0"
                                Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
                 </StackPanel>
             </StatusBarItem>
