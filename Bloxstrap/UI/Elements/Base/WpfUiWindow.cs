@@ -302,7 +302,7 @@ namespace Bloxstrap.UI.Elements.Base
         private bool _isFullscreen;
         private ResizeMode _resizeModeBeforeFullscreen;
         private WindowStyle _windowStyleBeforeFullscreen;
-        private WindowState _windowStateBeforeFullscreen;
+        private System.Windows.WindowState _windowStateBeforeFullscreen;
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
