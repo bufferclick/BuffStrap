@@ -323,7 +323,7 @@ namespace Bloxstrap.UI.Elements.Base
                     _isFullscreen = true;
                     WindowStyle = WindowStyle.None;
                     ResizeMode = ResizeMode.NoResize;
-                    WindowState = WindowState.Maximized;
+                    WindowState = System.Windows.WindowState.Maximized;
                 }
 
                 e.Handled = true;

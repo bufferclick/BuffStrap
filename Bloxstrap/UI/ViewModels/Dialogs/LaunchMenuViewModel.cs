@@ -73,8 +73,8 @@ namespace Bloxstrap.UI.ViewModels.Installer
             var existing = Application.Current.Windows.OfType<T>().FirstOrDefault();
             if (existing is not null)
             {
-                if (existing.WindowState == WindowState.Minimized)
-                    existing.WindowState = WindowState.Normal;
+                if (existing.WindowState == System.Windows.WindowState.Minimized)
+                    existing.WindowState = System.Windows.WindowState.Normal;
                 existing.Activate();
                 return;
             }

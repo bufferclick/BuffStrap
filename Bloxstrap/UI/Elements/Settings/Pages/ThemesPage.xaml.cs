@@ -641,8 +641,8 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             if (_imageEditor is not null)
             {
-                if (_imageEditor.WindowState == WindowState.Minimized)
-                    _imageEditor.WindowState = WindowState.Normal;
+                if (_imageEditor.WindowState == System.Windows.WindowState.Minimized)
+                    _imageEditor.WindowState = System.Windows.WindowState.Normal;
                 _imageEditor.Activate();
                 return;
             }
@@ -650,7 +650,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _imageEditor = new Bloxstrap.UI.Elements.Dialogs.BackgroundFocusWindow(_draft, () =>
             {
                 ThemeManager.RefreshBackgroundPosition(_draft);
-                UpdatePlacementText();
+                PositionFocusMarker();
                 QueueSave();
             }) { Owner = Window.GetWindow(this) };
             _imageEditor.Closed += (_, _) => _imageEditor = null;
