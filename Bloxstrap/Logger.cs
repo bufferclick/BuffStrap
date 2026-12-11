@@ -5,6 +5,7 @@ namespace Bloxstrap
     public class Logger
     {
         private readonly SemaphoreSlim _semaphore = new(1, 1);
+        private readonly object _historyLock = new();
         private FileStream? _filestream;
 
         public readonly List<string> History = new();
@@ -12,7 +13,20 @@ namespace Bloxstrap
         public bool NoWriteMode = false;
         public string? FileLocation;
 
-        public string AsDocument => String.Join('\n', History);
+        public string AsDocument
+        {
+            get
+            {
+                lock (_historyLock)
+                    return String.Join('\n', History);
+            }
+        }
+
+        internal string[] GetHistorySnapshot()
+        {
+            lock (_historyLock)
+                return History.ToArray();
+        }
 
         public void Initialize(bool useTempDir = false)
         {
@@ -122,7 +136,9 @@ namespace Bloxstrap
             Debug.WriteLine(outcon);
             WriteToLog(outlog);
 
-            History.Add(outlog);
+            lock (_historyLock)
+                History.Add(outlog);
+            Utility.DebugConsole.WriteLine(outlog);
         }
 
         public void WriteLine(string identifier, string message) => WriteLine($"[{identifier}] {message}");

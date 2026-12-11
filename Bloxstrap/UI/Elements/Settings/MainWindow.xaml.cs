@@ -1,10 +1,12 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using Bloxstrap.Utility;
 
 using Wpf.Ui.Controls.Interfaces;
 using Wpf.Ui.Mvvm.Contracts;
@@ -24,34 +26,10 @@ namespace Bloxstrap.UI.Elements.Settings
     {
         private Models.Persistable.WindowState _state => App.State.Prop.SettingsWindow;
 
-        private static readonly TimeSpan PageAnimation = TimeSpan.FromMilliseconds(220);
-
-        /// <summary>Fades and drifts the newly shown page into place.</summary>
-        private void AnimateFrame()
-        {
-            if (RootFrame.Content is not UIElement page)
-                return;
-
-            var drift = new System.Windows.Media.TranslateTransform(24, 0);
-            page.RenderTransform = drift;
-            page.Opacity = 0;
-
-            var ease = new System.Windows.Media.Animation.CubicEase
-            {
-                EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
-            };
-
-            page.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, PageAnimation)
-            {
-                EasingFunction = ease
-            });
-
-            drift.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(24, 0, PageAnimation) { EasingFunction = ease });
-        }
-
         // we should cache this
         private List<SearchBarItem>? _searchIndex;
+        private DateTime _debugGestureExpiresAt;
+        public bool ReturnToMainMenuRequested { get; private set; }
 
         public MainWindow(bool showAlreadyRunningWarning)
         {
@@ -63,6 +41,14 @@ namespace Bloxstrap.UI.Elements.Settings
             DataContext = viewModel;
 
             InitializeComponent();
+            EnableNativeResizeHitTesting = true;
+
+            PreviewKeyDown += DebugPreviewKeyDown;
+            PreviewKeyUp += DebugPreviewKeyUp;
+            PreviewMouseDown += DebugPreviewMouseDown;
+            PreviewMouseUp += DebugPreviewMouseUp;
+            AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(DebugFocusChanged), true);
+            TextCompositionManager.AddPreviewTextInputHandler(this, DebugTextInput);
 
             App.Logger.WriteLine("MainWindow", "Initializing settings window");
 
@@ -93,15 +79,18 @@ namespace Bloxstrap.UI.Elements.Settings
 
             RootNavigation.Navigated += OnNavigation!;
 
-            // Pages slide in slightly instead of snapping, which makes moving
-            // between tabs feel like one window rather than a page reload.
-            RootFrame.Navigated += (_, _) => AnimateFrame();
-
             void OnNavigation(object? sender, RoutedNavigationEventArgs e)
             {
                 INavigationItem? currentPage = RootNavigation.Current;
-
                 App.State.Prop.LastPage = currentPage?.PageType.FullName!;
+                App.Logger.WriteLine("SettingsNavigation", currentPage?.PageType.FullName ?? "<unknown>");
+
+                if (currentPage?.PageType == typeof(GlobalSettingsPage))
+                    TryStartDebugMode();
+                else if (_debugGestureExpiresAt != DateTime.MinValue)
+                {
+                    _debugGestureExpiresAt = DateTime.MinValue;
+                }
             }
 
             // run scraper
@@ -112,6 +101,57 @@ namespace Bloxstrap.UI.Elements.Settings
                     BuildSearchIndexAutomatically();
                 }, System.Windows.Threading.DispatcherPriority.Background);
             };
+        }
+
+        private void TryStartDebugMode()
+        {
+            if (!App.IsPreReleaseBuild || DateTime.UtcNow > _debugGestureExpiresAt)
+                return;
+
+            _debugGestureExpiresAt = DateTime.MinValue;
+            App.Logger.WriteLine("DebugMode", "Global Settings opened after Alt+D.");
+            if (!DebugConsole.Start())
+                App.Logger.WriteLine("DebugMode", "Could not allocate the debug console.");
+        }
+
+        private void DebugPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            bool isDKey = e.Key == Key.D || (e.Key == Key.System && e.SystemKey == Key.D);
+            if (App.IsPreReleaseBuild && isDKey && (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+            {
+                _debugGestureExpiresAt = DateTime.UtcNow.AddSeconds(10);
+                App.Logger.WriteLine("DebugMode", "Alt+D gesture armed for Global Settings for 10 seconds.");
+            }
+
+            DebugConsole.WriteLine($"[UI] KeyDown key={e.Key}, modifiers={Keyboard.Modifiers}");
+        }
+
+        private void DebugPreviewKeyUp(object sender, KeyEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] KeyUp key={e.Key}, modifiers={Keyboard.Modifiers}");
+
+        private void DebugPreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (gbs.IsMouseOver)
+                TryStartDebugMode();
+
+            DebugConsole.WriteLine($"[UI] MouseDown button={e.ChangedButton}, source={DescribeSource(e.OriginalSource)}");
+        }
+
+        private void DebugPreviewMouseUp(object sender, MouseButtonEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] MouseUp button={e.ChangedButton}, source={DescribeSource(e.OriginalSource)}");
+
+        private void DebugFocusChanged(object sender, KeyboardFocusChangedEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] Focus source={DescribeSource(e.NewFocus)}");
+
+        private void DebugTextInput(object sender, TextCompositionEventArgs e) =>
+            DebugConsole.WriteLine($"[UI] TextInput received (length={e.Text.Length}; content omitted)");
+
+        private static string DescribeSource(object? source)
+        {
+            if (source is FrameworkElement element)
+                return $"{element.GetType().Name} name={element.Name}";
+
+            return source?.GetType().Name ?? "<unknown>";
         }
 
         public void LoadState()
@@ -166,6 +206,12 @@ namespace Bloxstrap.UI.Elements.Settings
 
         public void CloseWindow() => Close();
 
+        public void ReturnToMainMenu()
+        {
+            ReturnToMainMenuRequested = true;
+            Close();
+        }
+
         #endregion INavigationWindow methods
 
         private void WpfUiWindow_Closing(object sender, CancelEventArgs e)
@@ -176,6 +222,12 @@ namespace Bloxstrap.UI.Elements.Settings
 
                 if (result != MessageBoxResult.Yes)
                     e.Cancel = true;
+            }
+
+            if (e.Cancel)
+            {
+                ReturnToMainMenuRequested = false;
+                return;
             }
 
             _state.Width = this.Width;
@@ -189,6 +241,9 @@ namespace Bloxstrap.UI.Elements.Settings
 
         private void WpfUiWindow_Closed(object sender, EventArgs e)
         {
+            if (ReturnToMainMenuRequested)
+                return;
+
             if (App.LaunchSettings.TestModeFlag.Active)
                 LaunchHandler.LaunchRoblox(LaunchMode.Player);
             else

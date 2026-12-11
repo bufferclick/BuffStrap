@@ -217,6 +217,9 @@ namespace Bloxstrap
 
                 // typically we'd use Show(), but we need to block to ensure IPL stays in scope
                 window.ShowDialog();
+
+                if (window.ReturnToMainMenuRequested)
+                    LaunchMenu();
             }
             else
             {
@@ -241,9 +244,8 @@ namespace Bloxstrap
 
         public static void LaunchRoblox(LaunchMode launchMode)
         {
-            // Fade the launcher music out as Roblox takes over.
-            Bloxstrap.Utility.MusicPlayer.FadeOutAndStop(TimeSpan.FromSeconds(1.2));
-
+            // The portable player is independent of Roblox. Keep playback running
+            // while its detached window remains open.
             const string LOG_IDENT = "LaunchHandler::LaunchRoblox";
 
             if (launchMode == LaunchMode.None)

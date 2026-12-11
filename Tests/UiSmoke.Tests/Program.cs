@@ -104,6 +104,10 @@ internal static class Program
                 App.BuildMetadata.CommitHash = originalHash;
             }
             VerifyLaunchMenu(menu, "dark");
+            menu.ApplyThemeBackground(null, null, 0.35, Brushes.Transparent);
+            Assert(menu.Resources["MainWindowBackgroundBrush"] is SolidColorBrush hitTestBrush
+                && hitTestBrush.Color.A == 1,
+                "A window without a custom background did not retain its hit-testable client surface.");
             App.Settings.Prop.Theme = Theme.Light;
             var lightMenu = new LaunchMenuDialog();
             VerifyLaunchMenu(lightMenu, "light");
@@ -123,32 +127,32 @@ internal static class Program
             App.Settings.Prop.Themes = new List<Bloxstrap.Models.Persistable.LauncherTheme>
             {
                 new() { Name = "Smoke theme", AccentColor = "#3366CC", BackgroundOpacity = 0.5 },
-                new() { Name = "Smoke gradient", AccentColor = "#22AA66", ButtonStartColor = "#22AA66", ButtonEndColor = "#1166AA", PanelColor = "#181818" }
+                new() { Name = "Smoke gradient", AccentColor = "#22AA66", PanelColor = "#181818" }
             };
             App.Settings.Prop.ActiveThemeName = "Smoke theme";
 
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
+            Assert(themesPage.FindName("BackToMainMenuButton") is Button,
+                "The Themes page is missing its Back to main menu action.");
 
-            // Accent, gradient start and gradient end are three separate things:
-            // previewing the gradient must not rewrite the accent, and the buttons
-            // must show the gradient's own two colours.
+            // Button-fill gradient customization was intentionally removed; the
+            // accent remains an independent selection/focus colour.
             var mixed = new Bloxstrap.Models.Persistable.LauncherTheme
             {
-                Name = "Smoke gradient",
+                Name = "Smoke theme",
                 AccentColor = "#112233",
-                ButtonStartColor = "#FF0000",
-                ButtonEndColor = "#0000FF",
                 PanelColor = "#101010"
             };
 
             Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
-
-            var accentFill = Application.Current.Resources["AccentButtonBackground"] as LinearGradientBrush;
-            Assert(accentFill is not null
-                   && accentFill.GradientStops[0].Color == Colors.Red
-                   && accentFill.GradientStops[1].Color == Colors.Blue,
-                "The button gradient did not use the theme's own start and end colours.");
+            mixed.PanelOpacity = 0.62;
+            Bloxstrap.Utility.ThemeManager.PreviewBrushes(mixed);
+            Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush panelBrush
+                && Math.Abs(panelBrush.Opacity - 0.62) < 0.01,
+                "Glass panel opacity did not update the shared panel brush.");
+            Bloxstrap.Utility.ThemeManager.SetBackgroundOpacity(mixed, 0.6);
+            Assert(mixed.BackgroundOpacity == 0.6, "Changing opacity without an image did not update the gradient safely.");
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");

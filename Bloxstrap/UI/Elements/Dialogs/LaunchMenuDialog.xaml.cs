@@ -65,6 +65,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
         }
 
         private bool _suppressVolumeChange;
+        private MusicWindow? _musicWindow;
 
         private void WireMusic()
         {
@@ -77,7 +78,7 @@ namespace Bloxstrap.UI.Elements.Dialogs
 
             // The menu is where the music is heard, so it is started here as well:
             // startup order should never be the reason it stays silent.
-            if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted)
+            if (App.Settings.Prop.MusicEnabled && !MusicPlayer.IsStarted && !Bloxstrap.Utility.ThemeManager.IsThemeSongPlaying)
                 MusicPlayer.Play(TimeSpan.FromSeconds(2));
 
             UpdateMusicBar();
@@ -101,18 +102,43 @@ namespace Bloxstrap.UI.Elements.Dialogs
         {
             if (!App.Settings.Prop.MusicEnabled || MusicPlayer.Playlist().Count == 0)
             {
-                new MusicWindow { Owner = this }.ShowDialog();
-                UpdateMusicBar();
+                OpenMusicWindow();
                 return;
             }
 
             MusicPlayer.TogglePlayPause();
         }
 
-        private void MusicLibrary_Click(object sender, RoutedEventArgs e)
+        private void MusicLibrary_Click(object sender, RoutedEventArgs e) => OpenMusicWindow();
+
+        /// <summary>
+        /// The music library is a modeless tool window. Showing it modally disabled
+        /// the launch menu underneath, which looked like BuffStrap had frozen.
+        /// </summary>
+        private void OpenMusicWindow()
         {
-            new MusicWindow { Owner = this }.ShowDialog();
-            UpdateMusicBar();
+            if (_musicWindow is not null)
+            {
+                if (_musicWindow.WindowState == System.Windows.WindowState.Minimized)
+                    _musicWindow.WindowState = System.Windows.WindowState.Normal;
+
+                _musicWindow.Activate();
+                return;
+            }
+
+            // The library is intentionally independent of the launch menu: closing
+            // the menu to start Roblox must not close the portable music player.
+            _musicWindow = new MusicWindow { ShowInTaskbar = true, WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
+            Bloxstrap.Utility.MusicPlayer.SetDetachedWindowOpen(true);
+            _musicWindow.Closed += (_, _) =>
+            {
+                _musicWindow = null;
+                Bloxstrap.Utility.MusicPlayer.SetDetachedWindowOpen(false);
+                UpdateMusicBar();
+                if (App.HasDeferredExit)
+                    App.CompleteDeferredExit();
+            };
+            _musicWindow.Show();
         }
 
         private void MusicVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

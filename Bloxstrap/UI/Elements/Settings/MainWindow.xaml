@@ -12,6 +12,8 @@
              d:DataContext="{d:DesignInstance dmodels:MainWindowViewModel, IsDesignTimeCreatable=True}"
              Title="{x:Static resources:Strings.Menu_Title}"
              MinWidth="1000"
+             MinHeight="580"
+             ResizeMode="CanResize"
              WindowStyle="None"
              AllowsTransparency="True"
              Background="{ui:ThemeResource ApplicationBackgroundBrush}"

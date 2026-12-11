@@ -6,22 +6,47 @@
       Title="Themes"
       Scrollable="True">
     <StackPanel Margin="0,0,14,14">
-        <TextBlock Text="Click a theme to use it, and change anything you like — every edit shows up straight away. Your own themes are saved as you go, so there is no save button to remember; the built-in Default theme cannot be changed or deleted."
+        <ui:Button x:Name="BackToMainMenuButton" Content="← Back to main menu" HorizontalAlignment="Left" Margin="0,0,0,12"
+                   Click="BackToMainMenu_Click" AutomationProperties.Name="Back to main menu" />
+        <TextBlock Text="Choose a theme, then shape its colours and artwork. Changes preview immediately and are saved automatically."
                    FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <TextBlock Text="Themes are stored on this PC as plain settings. Only an exported .buffstrap file is encrypted, so a theme you share with a friend cannot be tampered with."
+        <TextBlock Text="Themes are stored on this PC. Exported .buffstrap files include their assets and are encrypted for sharing."
                    FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
 
         <Grid Margin="0,18,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" MinWidth="320" />
             </Grid.ColumnDefinitions>
 
             <StackPanel>
-                <TextBlock Text="THEMES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                <TextBlock Text="YOUR THEMES" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                 <ListBox x:Name="ThemeList" Height="360" Margin="0,7,0,0" Background="Transparent"
                          BorderThickness="0" SelectionChanged="ThemeList_SelectionChanged"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Themes">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="4,5" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="SelectionSurface" Background="Transparent" CornerRadius="5" Padding="4,5">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="SelectionSurface" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                                <Setter TargetName="SelectionSurface" Property="BorderThickness" Value="1" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Grid HorizontalAlignment="Stretch" Margin="0,1">
@@ -29,8 +54,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Border Grid.Column="1" Padding="6,1" CornerRadius="999" Margin="6,0,0,0"
                                         Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                         Visibility="{Binding BadgeVisibility}" VerticalAlignment="Center">
@@ -45,106 +69,216 @@
                 <ui:Button Content="New theme" Icon="Add16" Margin="0,10,0,0" Click="New_Click" HorizontalAlignment="Left" />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Margin="22,0,0,0">
-                <TextBlock x:Name="PresetNotice" Text="This is the built-in Default theme. Changes here are only a preview — press Duplicate to keep them as a theme of your own."
+            <StackPanel Grid.Column="1" Margin="20,0,0,0">
+                <TextBlock x:Name="PresetNotice" Text="Default is built in and read-only. Duplicate it to save your own version."
                            FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"
                            Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
-                <TextBlock Text="THEME NAME" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <ui:TextBox x:Name="NameBox" Margin="0,7,0,0" PlaceholderText="My theme"
-                            TextChanged="NameBox_TextChanged" AutomationProperties.Name="Theme name" />
-                <TextBlock x:Name="NameHint" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="280" />
+                        <ColumnDefinition Width="*" MinWidth="280" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <TextBlock Text="Selection highlight, focus rings and the accent BuffStrap uses when no gradient is set." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the accent colour"
-                            Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
-                        <Border x:Name="AccentSwatch" Width="32" Height="32" CornerRadius="8" Background="#A34D54" />
-                    </Button>
-                    <TextBlock x:Name="AccentText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                    <Border Grid.Column="0" Grid.Row="0" Margin="0,0,10,10" Padding="14" CornerRadius="10"
+                            BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            Background="{DynamicResource ApplicationBackgroundBrush}">
+                        <StackPanel>
+                            <TextBlock Text="THEME IDENTITY" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <ui:TextBox x:Name="NameBox" Margin="0,8,0,0" PlaceholderText="My theme"
+                                        TextChanged="NameBox_TextChanged" LostFocus="NameBox_LostFocus"
+                                        AutomationProperties.Name="Theme name" />
+                            <TextBlock x:Name="NameHint" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
 
-                <TextBlock Text="BUTTON GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <TextBlock Text="Fills every button in the launcher, mixed from these two colours. Clear both for a flat accent fill." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Gradient start"
-                            Click="GradientStart_Click" AutomationProperties.Name="Gradient start colour">
-                        <Border x:Name="GradientStartSwatch" Width="32" Height="32" CornerRadius="8" />
-                    </Button>
-                    <TextBlock Text="to" Margin="8,0" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Gradient end"
-                            Click="GradientEnd_Click" AutomationProperties.Name="Gradient end colour">
-                        <Border x:Name="GradientEndSwatch" Width="32" Height="32" CornerRadius="8" />
-                    </Button>
-                    <ui:Button Content="Clear" Margin="10,0,0,0" Click="GradientClear_Click" />
-                    <TextBlock x:Name="GradientText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="200"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                            <TextBlock Text="ACCENT COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Controls selection highlights, focus rings and other accent details."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick the accent colour"
+                                        Click="Accent_Click" AutomationProperties.Name="Pick accent colour">
+                                    <Border x:Name="AccentSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="#A34D54" />
+                                </Button>
+                                <TextBlock x:Name="AccentText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
 
-                <TextBlock Text="PANEL COLOUR" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <TextBlock Text="Background of settings pages, dialogs and the launch menu." FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Panel colour"
-                            Click="Panel_Click" AutomationProperties.Name="Panel colour">
-                        <Border x:Name="PanelSwatch" Width="32" Height="32" CornerRadius="8" Background="#202020" />
-                    </Button>
-                    <ui:Button Content="Clear" Margin="10,0,0,0" Click="PanelClear_Click" />
-                    <TextBlock x:Name="PanelText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                <TextBlock Text="BACKGROUND (IMAGE OR GIF)" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <ui:Button Content="Choose image" Click="PickBackground_Click" />
-                    <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearBackground_Click" />
-                    <TextBlock x:Name="BackgroundText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="200"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                    <Border Grid.Column="1" Grid.Row="0" Margin="0,0,0,10" Padding="14" CornerRadius="10"
+                            BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            Background="{DynamicResource ApplicationBackgroundBrush}">
+                        <StackPanel>
+                            <TextBlock Text="PANEL COLOUR" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Background for settings pages, dialogs and the launch menu."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Pick panel colour"
+                                        Click="Panel_Click" AutomationProperties.Name="Panel colour">
+                                    <Border x:Name="PanelSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="#202020" />
+                                </Button>
+                                <ui:Button Content="Clear" Margin="10,0,0,0" Click="PanelClear_Click" />
+                                <TextBlock x:Name="PanelText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock Text="Glass / panel opacity" Width="125" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="PanelOpacitySlider" Width="150" Minimum="0.35" Maximum="1" TickFrequency="0.05"
+                                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="PanelOpacity_Changed"
+                                        AutomationProperties.Name="Glass panel opacity" />
+                                <TextBlock x:Name="PanelOpacityText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                            </WrapPanel>
 
-                <TextBlock Text="BACKGROUND OPACITY" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <Slider x:Name="OpacitySlider" Width="220" Minimum="0" Maximum="1" TickFrequency="0.05"
-                            IsSnapToTickEnabled="True" Value="0.35" ValueChanged="Opacity_Changed" />
-                    <TextBlock x:Name="OpacityText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                            <TextBlock Text="BACKGROUND GRADIENT" FontSize="11" FontWeight="SemiBold" Margin="0,18,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Used when no image is selected. Scrolling texture helps smooth colour bands."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Background gradient start"
+                                        Click="BackgroundStart_Click" AutomationProperties.Name="Background gradient start colour">
+                                    <Border x:Name="BackgroundStartSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                </Button>
+                                <TextBlock Text="to" Margin="8,0" VerticalAlignment="Center" FontSize="12" />
+                                <Button Padding="0" BorderThickness="0" Background="Transparent" ToolTip="Background gradient end"
+                                        Click="BackgroundEnd_Click" AutomationProperties.Name="Background gradient end colour">
+                                    <Border x:Name="BackgroundEndSwatch" Width="38" Height="32" CornerRadius="7" BorderThickness="1"
+                                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                </Button>
+                                <ui:Button Content="Clear" Margin="10,0,0,0" Click="BackgroundGradientClear_Click" />
+                            </WrapPanel>
+                            <TextBlock x:Name="BackgroundGradientText" Margin="0,5,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="Angle" Width="44" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="BackgroundAngleSlider" Width="180" Minimum="0" Maximum="360" TickFrequency="15"
+                                        IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="BackgroundAngle_Changed"
+                                        AutomationProperties.Name="Background gradient angle" />
+                                <TextBlock x:Name="BackgroundAngleText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                <TextBlock Text="LAUNCHER ICON" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <ui:Button Content="Choose icon" Click="PickIcon_Click" />
-                    <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearIcon_Click" />
-                    <TextBlock x:Name="IconText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               TextTrimming="CharacterEllipsis" MaxWidth="200"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                    <Border Grid.Column="0" Grid.Row="1" Margin="0,0,10,10" Padding="14" CornerRadius="10"
+                            BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            Background="{DynamicResource ApplicationBackgroundBrush}">
+                        <StackPanel>
+                            <TextBlock Text="BACKGROUND IMAGE" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Choose an image or GIF, then drag the marker to the subject you want centered."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <WrapPanel Margin="0,8,0,8">
+                                <ui:Button Content="Choose image or GIF" Click="PickBackground_Click" />
+                                <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearBackground_Click" />
+                            </WrapPanel>
+                            <TextBlock x:Name="BackgroundText" Margin="0,0,0,8" FontSize="11" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <WrapPanel Margin="0,0,0,8">
+                                <TextBlock Text="Fit" Width="35" VerticalAlignment="Center" FontSize="12" />
+                                <ComboBox x:Name="BackgroundFitBox" Width="110" SelectionChanged="BackgroundFit_Changed"
+                                          AutomationProperties.Name="Background image fit">
+                                    <ComboBoxItem Content="Cover" />
+                                    <ComboBoxItem Content="Contain" />
+                                    <ComboBoxItem Content="Fill" />
+                                </ComboBox>
+                                <TextBlock Text="Zoom" Margin="14,0,0,0" Width="42" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="BackgroundZoomSlider" Width="115" Minimum="0.5" Maximum="3" Value="1"
+                                        IsSnapToTickEnabled="False" ValueChanged="BackgroundZoom_Changed"
+                                        AutomationProperties.Name="Background image zoom" />
+                                <TextBlock x:Name="BackgroundZoomText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                            </WrapPanel>
+                            <Border Height="170" CornerRadius="8" BorderThickness="1"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" ClipToBounds="True">
+                                <Grid>
+                                    <Image x:Name="ImageFocusPreview" Stretch="UniformToFill" IsHitTestVisible="False" />
+                                    <Canvas x:Name="ImageFocusCanvas" Background="#01000000"
+                                            MouseLeftButtonDown="ImageFocusCanvas_MouseLeftButtonDown"
+                                            MouseMove="ImageFocusCanvas_MouseMove"
+                                            MouseLeftButtonUp="ImageFocusCanvas_MouseLeftButtonUp">
+                                        <Ellipse x:Name="ImageFocusMarker" Width="26" Height="26" Stroke="White" StrokeThickness="2"
+                                                 Fill="#33FFFFFF" IsHitTestVisible="False" />
+                                        <Ellipse x:Name="ImageFocusDot" Width="6" Height="6" Fill="White" IsHitTestVisible="False" />
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+                            <WrapPanel Margin="0,10,0,0">
+                                <TextBlock Text="Background opacity" Width="112" VerticalAlignment="Center" FontSize="12" />
+                                <Slider x:Name="OpacitySlider" Width="190" Minimum="0" Maximum="1" TickFrequency="0.05"
+                                        IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Value="0.35" ValueChanged="Opacity_Changed"
+                                        AutomationProperties.Name="Background opacity" />
+                                <TextBlock x:Name="OpacityText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
 
-                <TextBlock Text="FONT" FontSize="11" FontWeight="SemiBold" Margin="0,16,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
-                    <ComboBox x:Name="FontBox" Width="240" IsEditable="False" MaxDropDownHeight="320"
-                              AutomationProperties.Name="Font" SelectionChanged="FontBox_SelectionChanged">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="14" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <ui:Button Content="Import font file" Margin="10,0,0,0" Click="PickFont_Click" />
-                </StackPanel>
-                <TextBlock x:Name="FontText" Margin="0,6,0,0" FontSize="12" TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    <Border Grid.Column="1" Grid.Row="1" Margin="0,0,0,10" Padding="14" CornerRadius="10"
+                            BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            Background="{DynamicResource ApplicationBackgroundBrush}">
+                        <StackPanel>
+                            <TextBlock Text="THEME ASSETS" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Optional icon, font and looping song travel with an exported theme. Songs may be up to 20 MB."
+                                       FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="LAUNCHER ICON" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <WrapPanel Margin="0,7,0,0">
+                                <ui:Button Content="Choose icon" Click="PickIcon_Click" />
+                                <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearIcon_Click" />
+                                <TextBlock x:Name="IconText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="260" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </WrapPanel>
+                            <TextBlock Text="FONT" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <WrapPanel Margin="0,7,0,0">
+                                <ComboBox x:Name="FontBox" Width="210" IsEditable="False" MaxDropDownHeight="320"
+                                          AutomationProperties.Name="Font" SelectionChanged="FontBox_SelectionChanged">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="14" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <ui:Button Content="Import font" Margin="8,0,0,0" Click="PickFont_Click" />
+                            </WrapPanel>
+                            <TextBlock x:Name="FontText" Margin="0,5,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="THEME SONG" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,0" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            <WrapPanel Margin="0,7,0,0">
+                                <ui:Button Content="Choose song" Click="PickThemeSong_Click" />
+                                <ui:Button Content="Clear" Margin="8,0,0,0" Click="ClearThemeSong_Click" />
+                                <TextBlock x:Name="ThemeSongText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="260" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
 
-                <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                    <ui:Button Content="Duplicate" Appearance="Primary" Click="SaveAs_Click" />
-                    <ui:Button Content="Delete" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
+                <Border Margin="0,8,0,0" Padding="14" CornerRadius="10" BorderThickness="1"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                        Background="{DynamicResource ApplicationBackgroundBrush}">
+                    <StackPanel>
+                        <TextBlock Text="LIVE PREVIEW" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        <TextBlock Text="A real button, accent marker and panel preview update with the theme."
+                                   FontSize="11" Margin="0,4,0,8" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                        <WrapPanel VerticalAlignment="Center">
+                            <ui:Button Content="Example themed button" Appearance="Primary" />
+                            <Border Margin="10,0,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1"
+                                    BorderBrush="{DynamicResource SystemAccentBrush}"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <TextBlock Text="Accent outline · panel fill" VerticalAlignment="Center" FontSize="12" />
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <WrapPanel Margin="0,14,0,0">
+                    <ui:Button Content="Duplicate theme" Appearance="Primary" Click="SaveAs_Click" />
+                    <ui:Button Content="Delete theme" Margin="8,0,0,0" Appearance="Danger" Click="Delete_Click" />
                     <ui:Button Content="Export .buffstrap" Icon="ArrowDownload16" Margin="8,0,0,0" Click="Export_Click" />
                     <ui:Button Content="Import .buffstrap" Icon="FolderOpen16" Margin="8,0,0,0" Click="Import_Click" />
-                </StackPanel>
+                </WrapPanel>
 
                 <Popup x:Name="ColorPopup" AllowsTransparency="True" StaysOpen="False" Placement="Bottom" VerticalOffset="8">
                     <Border Background="{DynamicResource ApplicationBackgroundBrush}"

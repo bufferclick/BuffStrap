@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using NAudio.Wave;
 using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.Utility
@@ -16,25 +17,146 @@ namespace Bloxstrap.Utility
     /// encrypted, with an integrity check, and it carries no code: the payload is a
     /// whitelisted JSON document plus image and font bytes.
     ///
-    /// Everything a theme changes is applied through one shared brush set, and an
-    /// animated background swaps the image inside a single brush instead of
-    /// restyling windows, which is what used to make a GIF feel like a freeze.
+    /// Colors and gradients use shared brushes; artwork is layered as a non-hit-testable
+    /// Image control below each window's content. GIFs use XamlAnimatedGif so the
+    /// platform animation/compositing path handles palettes and partial-frame disposal.
     /// </summary>
     public static class ThemeManager
     {
         private const string Magic = "BUFFSTRAPTHEME1";
-        private const int MaxAssetBytes = 8 * 1024 * 1024;
+        public const int MaxAssetBytes = 20 * 1024 * 1024;
         private static readonly byte[] Salt = Encoding.UTF8.GetBytes("BuffStrap theme vault v1");
 
         private static readonly Color FallbackAccent = Color.FromRgb(0xA3, 0x4D, 0x54);
+        private static readonly ImageBrush GradientDither = CreateGradientDither();
 
-        private static DispatcherTimer? _gifTimer;
-        private static ImageBrush? _backgroundBrush;
-        private static int _gifFrame;
+        private static Brush? _backgroundBrush;
+        private static BitmapSource? _backgroundSource;
         private static string? _backgroundPath;
         private static int _backgroundToken;
         private static string? _appliedFontKey;
         private static string? _appliedIconKey;
+        private static IWavePlayer? _themeSongOutput;
+        private static AudioFileReader? _themeSongReader;
+        private static LoopingAudioReader? _themeSongLoopReader;
+        private static string? _themeSongPath;
+        private static DispatcherTimer? _themeSongFadeTimer;
+        private static DispatcherTimer? _themeSongLoopTimer;
+        private static double _themeSongTargetVolume;
+        private static bool _themeSongFadingOut;
+
+        public static bool IsThemeSongPlaying => _themeSongOutput is not null && _themeSongPath is not null;
+
+        public static void SetThemeSongVolume(int volume)
+        {
+            _themeSongTargetVolume = Math.Clamp(volume, 0, 100) / 100.0;
+            if (_themeSongReader is not null && _themeSongFadeTimer?.IsEnabled != true)
+                _themeSongReader.Volume = (float)_themeSongTargetVolume;
+        }
+
+        /// <summary>Manual playlist playback takes priority over a theme soundtrack.</summary>
+        public static void StopThemeSong()
+        {
+            _themeSongFadeTimer?.Stop();
+            _themeSongLoopTimer?.Stop();
+            _themeSongFadeTimer = null;
+            _themeSongLoopTimer = null;
+            try { _themeSongOutput?.Stop(); } catch (Exception) { }
+            _themeSongOutput?.Dispose();
+            _themeSongReader?.Dispose();
+            _themeSongOutput = null;
+            _themeSongReader = null;
+            _themeSongLoopReader = null;
+            _themeSongPath = null;
+            _themeSongFadingOut = false;
+        }
+
+        private static void FadeThemeSong(double target, TimeSpan duration, Action? completed = null)
+        {
+            var reader = _themeSongReader;
+            if (reader is null) return;
+
+            _themeSongFadeTimer?.Stop();
+            double initial = reader.Volume;
+            DateTime started = DateTime.UtcNow;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += (_, _) =>
+            {
+                if (!ReferenceEquals(_themeSongReader, reader))
+                {
+                    timer.Stop();
+                    return;
+                }
+
+                double progress = Math.Clamp((DateTime.UtcNow - started).TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
+                reader.Volume = (float)(initial + (target - initial) * progress);
+                if (progress < 1) return;
+
+                timer.Stop();
+                if (ReferenceEquals(_themeSongFadeTimer, timer)) _themeSongFadeTimer = null;
+                completed?.Invoke();
+            };
+            _themeSongFadeTimer = timer;
+            timer.Start();
+        }
+
+        private static void ApplyThemeSong(LauncherTheme? theme)
+        {
+            string? path = theme?.ThemeSongPath;
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                StopThemeSong();
+                return;
+            }
+
+            if (String.Equals(path, _themeSongPath, StringComparison.OrdinalIgnoreCase)
+                && _themeSongOutput is not null)
+                return;
+
+            StopThemeSong();
+            if (MusicPlayer.State != MusicState.Stopped)
+                MusicPlayer.Stop();
+
+            try
+            {
+                var reader = new AudioFileReader(path) { Volume = 0 };
+                var loopReader = new LoopingAudioReader(reader);
+                var output = new WaveOutEvent();
+                output.Init(loopReader);
+                _themeSongReader = reader;
+                _themeSongLoopReader = loopReader;
+                _themeSongOutput = output;
+                _themeSongPath = path;
+                _themeSongTargetVolume = Math.Clamp(App.Settings.Prop.MusicVolume / 100.0, 0, 1);
+                output.Play();
+                FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2));
+
+                _themeSongLoopTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+                _themeSongLoopTimer.Tick += (_, _) =>
+                {
+                    if (!ReferenceEquals(_themeSongReader, reader) || _themeSongFadingOut
+                        || reader.TotalTime <= TimeSpan.FromSeconds(4))
+                        return;
+
+                    if (reader.CurrentTime < reader.TotalTime - TimeSpan.FromSeconds(2))
+                        return;
+
+                    _themeSongFadingOut = true;
+                    FadeThemeSong(0, TimeSpan.FromSeconds(2), () =>
+                    {
+                        if (!ReferenceEquals(_themeSongReader, reader)) return;
+                        reader.CurrentTime = TimeSpan.Zero;
+                        FadeThemeSong(_themeSongTargetVolume, TimeSpan.FromSeconds(2), () => _themeSongFadingOut = false);
+                    });
+                };
+                _themeSongLoopTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("ThemeManager::ThemeSong", ex.ToString());
+                StopThemeSong();
+            }
+        }
 
         public static string ThemesRoot => Path.Combine(Paths.Base, "Themes");
 
@@ -43,8 +165,11 @@ namespace Bloxstrap.Utility
         /// <summary>Accent every window is painted with, defaulting to BuffStrap red.</summary>
         public static Color AccentColor { get; private set; } = FallbackAccent;
 
-        /// <summary>The themed window backdrop, or null for the normal transparent one.</summary>
-        public static Brush? WindowBackgroundBrush => _backgroundBrush;
+        /// <summary>Custom backdrop, or transparent to preserve the stock no-background appearance.</summary>
+        public static Brush WindowBackgroundBrush => _backgroundBrush ?? Brushes.Transparent;
+        public static string? BackgroundImagePath => _backgroundPath;
+        public static BitmapSource? BackgroundImageSource => _backgroundSource;
+        public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);
 
         public static IReadOnlyList<LauncherTheme> Saved => App.Settings.Prop.Themes;
 
@@ -89,6 +214,8 @@ namespace Bloxstrap.Utility
 
             if (changed)
                 App.Settings.Save();
+
+            ApplyThemeSong(theme);
         }
 
         /// <summary>
@@ -121,100 +248,65 @@ namespace Bloxstrap.Utility
         }
 
         /// <summary>Shows an accent colour while the picker is open, without rebuilding anything.</summary>
-        public static void PreviewAccent(Color colour)
-        {
-            SetAccent(colour);
-            PaintAccentBrushes(Active);
-        }
+        public static void PreviewAccent(Color colour) => SetAccent(colour);
 
         /// <summary>
         /// The editor's live path: repaint the shared brushes only. Windows are not
         /// restyled and no image is decoded, which is what keeps the colour picker
         /// smooth instead of lagging behind the cursor.
         ///
-        /// The accent comes from the theme itself, never from whichever swatch is
-        /// being dragged: editing the button gradient must not quietly rewrite the
-        /// accent as well.
+        /// The accent is read from the theme itself, independently of whichever
+        /// colour swatch is currently being previewed.
         /// </summary>
         public static void PreviewBrushes(LauncherTheme? theme)
         {
             Active = theme;
             SetAccent(ParseColour(theme?.AccentColor) ?? FallbackAccent);
             ApplyBrushes(theme);
+
+            // Keep the background preview responsive while a gradient stop is
+            // adjusted. An image, when selected, always takes precedence.
+            if (string.IsNullOrWhiteSpace(theme?.BackgroundImage))
+                ApplyBackgroundGradient(theme);
+        }
+
+        /// <summary>Reapplies image focal-point positioning without reloading image data.</summary>
+        public static void RefreshBackgroundPosition(LauncherTheme? theme)
+        {
+            Active = theme;
+            RefreshWindows(restyle: false);
         }
 
         /// <summary>Changes how strong the background is without decoding it again.</summary>
-        public static void SetBackgroundOpacity(double opacity)
+        public static void SetBackgroundOpacity(LauncherTheme? theme, double opacity)
         {
-            if (Active is not null)
-                Active.BackgroundOpacity = Math.Clamp(opacity, 0, 1);
+            double value = Math.Clamp(opacity, 0, 1);
+            Active = theme;
+            if (theme is not null)
+                theme.BackgroundOpacity = value;
 
-            if (_backgroundBrush is not null)
-                _backgroundBrush.Opacity = Math.Clamp(opacity, 0, 1);
+            if (!String.IsNullOrWhiteSpace(theme?.BackgroundImage) && _backgroundPath is not null)
+            {
+                RefreshWindows(restyle: false);
+                return;
+            }
+
+            // Gradient brushes are frozen for safe sharing between windows. Rebuild
+            // rather than mutating a frozen DrawingBrush (which used to crash here).
+            ApplyBackgroundGradient(theme);
         }
 
-        /// <summary>
-        /// Puts the theme's gradient and panel colours into the resource keys WPF-UI
-        /// reads, so buttons and panels follow the theme instead of the stock accent.
-        /// Called after the accent is applied, which would otherwise overwrite them.
-        /// </summary>
+        /// <summary>Applies custom panel colours to the shared WPF resources.</summary>
         public static void ApplyBrushes(LauncherTheme? theme)
         {
             try
             {
-                PaintAccentBrushes(theme);
                 PaintPanelBrush(theme);
             }
             catch (Exception ex)
             {
                 App.Logger.WriteLine("ThemeManager::ApplyBrushes", ex.Message);
             }
-        }
-
-        /// <summary>
-        /// The accent drives the selection colour; the gradient is what fills every
-        /// button. Both go into the brush keys WPF-UI's own styles read, so a theme
-        /// changes the launcher instead of only the editor's preview.
-        /// </summary>
-        private static void PaintAccentBrushes(LauncherTheme? theme)
-        {
-            var resources = Application.Current?.Resources;
-            if (resources is null) return;
-
-            Color start = ParseColour(theme?.ButtonStartColor) ?? AccentColor;
-            Color end = ParseColour(theme?.ButtonEndColor) ?? AccentColor;
-
-            Brush fill = ParseColour(theme?.ButtonStartColor) is not null
-                ? Gradient(start, end)
-                : Solid(AccentColor);
-
-            foreach (string key in new[]
-            {
-                "ButtonBackground",
-                "ButtonBackgroundPointerOver",
-                "ButtonBackgroundPressed",
-                "AccentButtonBackground",
-                "AccentButtonBackgroundPointerOver",
-                "AccentButtonBackgroundPressed"
-            })
-            {
-                resources[key] = fill;
-            }
-
-            Brush disabled = Solid(Blend(start, end, 0.5), 0.45);
-            resources["ButtonBackgroundDisabled"] = disabled;
-            resources["AccentButtonBackgroundDisabled"] = disabled;
-            resources["AccentButtonBorderBrush"] = Solid(start, 0.9);
-
-            // Button text has to stay readable on whatever colour is picked.
-            resources["TextOnAccentFillColorPrimaryBrush"] = Solid(Contrast(start, end));
-        }
-
-        /// <summary>Black or white, whichever reads better on the button fill.</summary>
-        private static Color Contrast(Color start, Color end)
-        {
-            double luminance = (0.2126 * (start.R + end.R) + 0.7152 * (start.G + end.G) + 0.0722 * (start.B + end.B)) / 510.0;
-            return luminance > 0.6 ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White;
         }
 
         private static void PaintPanelBrush(LauncherTheme? theme)
@@ -230,9 +322,10 @@ namespace Bloxstrap.Utility
                 return;
             }
 
-            resources["ApplicationBackgroundBrush"] = Solid(panel);
-            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel);
-            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06));
+            double opacity = Math.Clamp(theme?.PanelOpacity ?? 0.88, 0, 1);
+            resources["ApplicationBackgroundBrush"] = Solid(panel, opacity);
+            resources["SolidBackgroundFillColorBaseBrush"] = Solid(panel, opacity);
+            resources["SolidBackgroundFillColorSecondaryBrush"] = Solid(Lighten(panel, 0.06), opacity);
         }
 
         private static Color Lighten(Color colour, double amount) => Color.FromRgb(
@@ -247,11 +340,67 @@ namespace Bloxstrap.Utility
             return brush;
         }
 
-        private static LinearGradientBrush Gradient(Color start, Color end)
+        private static LinearGradientBrush Gradient(Color start, Color end, double angle)
         {
-            var brush = new LinearGradientBrush(start, end, new Point(0, 0), new Point(1, 1));
+            double radians = Math.Clamp(angle, 0, 360) * Math.PI / 180.0;
+            double dx = Math.Cos(radians) * 0.5;
+            double dy = Math.Sin(radians) * 0.5;
+            var brush = new LinearGradientBrush(
+                start, end,
+                new Point(0.5 - dx, 0.5 - dy),
+                new Point(0.5 + dx, 0.5 + dy))
+            {
+                ColorInterpolationMode = ColorInterpolationMode.ScRgbLinearInterpolation
+            };
             brush.Freeze();
             return brush;
+        }
+
+        /// <summary>Very subtle tiled RGB noise dithers out visible 8-bit gradient steps.</summary>
+        private static ImageBrush CreateGradientDither()
+        {
+            const int size = 96;
+            var pixels = new byte[size * size * 4];
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte shade = (byte)Random.Shared.Next(256);
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = shade;
+                pixels[i + 3] = 10;
+            }
+
+            BitmapSource bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+            bitmap.Freeze();
+            var brush = new ImageBrush(bitmap)
+            {
+                TileMode = TileMode.Tile,
+                Stretch = Stretch.Fill,
+                Viewbox = new Rect(0, 0, 1, 1),
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewport = new Rect(0, 0, 0.07, 0.12),
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox
+            };
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Brush DitherGradient(LinearGradientBrush gradient, double opacity)
+        {
+            var drawing = new DrawingGroup();
+            var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
+            drawing.Children.Add(new GeometryDrawing(gradient, null, area));
+            drawing.Children.Add(new GeometryDrawing(GradientDither, null, area));
+
+            var result = new DrawingBrush(drawing)
+            {
+                Stretch = Stretch.Fill,
+                Viewbox = new Rect(0, 0, 1, 1),
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewport = new Rect(0, 0, 1, 1),
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                Opacity = Math.Clamp(opacity, 0, 1)
+            };
+            result.Freeze();
+            return result;
         }
 
         private static Color Blend(Color a, Color b, double amount) => Color.FromRgb(
@@ -297,14 +446,19 @@ namespace Bloxstrap.Utility
             var windows = Application.Current?.Windows;
             if (windows is null) return;
 
-            Brush backdrop = (Brush?)_backgroundBrush ?? Brushes.Transparent;
+            Brush backdrop = WindowBackgroundBrush;
 
             foreach (Window window in windows)
             {
                 window.Resources["MainWindowBackgroundBrush"] = backdrop;
 
-                if (restyle && window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
-                    wpfWindow.ApplyTheme();
+                if (window is Bloxstrap.UI.Elements.Base.WpfUiWindow wpfWindow)
+                {
+                    if (restyle)
+                        wpfWindow.ApplyTheme();
+
+                    wpfWindow.ApplyThemeBackground(_backgroundPath, _backgroundSource, BackgroundOpacity, backdrop);
+                }
 
                 window.InvalidateVisual();
             }
@@ -421,37 +575,95 @@ namespace Bloxstrap.Utility
         {
             string? requested = theme?.BackgroundImage;
 
-            // Same picture, only the opacity moved: no decode, no new frames.
-            if (requested is not null && requested == _backgroundPath && _backgroundBrush is not null)
+            if (requested is string path && File.Exists(path))
             {
-                _backgroundBrush.Opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
+                if (String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    RefreshWindows(restyle: false);
+                    return;
+                }
+
+                int token = ++_backgroundToken;
+                _backgroundPath = path;
+                _backgroundSource = null;
+                _backgroundBrush = null;
+
+                // GIF animation is hosted by XamlAnimatedGif in a dedicated Image
+                // visual behind each window's content. Static images are decoded
+                // once off-thread and shared as a frozen bitmap.
+                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    RefreshWindows(restyle: false);
+                    return;
+                }
+
+                // The saved theme is applied during startup before any windows are
+                // constructed. Decode a bounded-size bitmap now so the first window
+                // is created with the real artwork, not a default-colour flash.
+                if (Application.Current?.Windows.Count == 0)
+                {
+                    try
+                    {
+                        var startupImage = new BitmapImage();
+                        startupImage.BeginInit();
+                        startupImage.CacheOption = BitmapCacheOption.OnLoad;
+                        startupImage.DecodePixelWidth = 1920;
+                        startupImage.UriSource = new Uri(path, UriKind.Absolute);
+                        startupImage.EndInit();
+                        startupImage.Freeze();
+                        _backgroundSource = startupImage;
+                        RefreshWindows(restyle: false);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Logger.WriteLine("ThemeManager::StartupBackground", ex.Message);
+                    }
+                }
+
+                RefreshWindows(restyle: false);
+                var worker = new Thread(() => DecodeStaticBackground(path, token))
+                {
+                    IsBackground = true,
+                    Name = "BuffStrap theme background"
+                };
+                worker.SetApartmentState(ApartmentState.STA);
+                worker.Start();
                 return;
             }
 
-            // Any request cancels one that is still decoding, including clearing the
-            // background: a picture from the previous theme must never reappear.
-            int token = ++_backgroundToken;
-
-            _gifTimer?.Stop();
-            _gifTimer = null;
-            _backgroundBrush = null;
-            _backgroundPath = null;
-
-            if (requested is not string path || !File.Exists(path))
-                return;
-            double opacity = Math.Clamp(theme!.BackgroundOpacity, 0, 1);
-
-            var worker = new Thread(() => DecodeBackground(path, opacity, token))
-            {
-                IsBackground = true,
-                Name = "BuffStrap theme background"
-            };
-
-            worker.SetApartmentState(ApartmentState.STA);
-            worker.Start();
+            ApplyBackgroundGradient(theme);
         }
 
-        private static void DecodeBackground(string path, double opacity, int token)
+        /// <summary>Builds the optional, editable backdrop gradient without decoding assets.</summary>
+        private static void ApplyBackgroundGradient(LauncherTheme? theme)
+        {
+            // A previous static decode must not replace the user's new gradient.
+            ++_backgroundToken;
+            _backgroundPath = null;
+            _backgroundSource = null;
+
+            Color? start = ParseColour(theme?.BackgroundStartColor);
+            Color? end = ParseColour(theme?.BackgroundEndColor);
+
+            if (start is null && end is null)
+            {
+                _backgroundBrush = null;
+            }
+            else
+            {
+                Color first = start ?? end!.Value;
+                Color last = end ?? start!.Value;
+                double angle = Math.Clamp(theme?.BackgroundGradientAngle ?? 45, 0, 360);
+                _backgroundBrush = DitherGradient(
+                    Gradient(first, last, angle),
+                    Math.Clamp(theme?.BackgroundOpacity ?? 0.35, 0, 1));
+            }
+
+            RefreshWindows(restyle: false);
+        }
+
+        private static void DecodeStaticBackground(string path, int token)
         {
             try
             {
@@ -460,201 +672,45 @@ namespace Bloxstrap.Utility
                     BitmapCreateOptions.IgnoreImageCache,
                     BitmapCacheOption.OnLoad);
 
-                var frames = decoder.Frames;
-                if (frames.Count == 0)
-                    return;
+                if (decoder.Frames.Count == 0)
+                    throw new InvalidDataException("The selected image contains no decodable frame.");
 
-                // A GIF's own timing is part of the animation; playing it at a fixed
-                // rate is what made a real GIF look mangled.
-                List<int> delays = ReadGifDelays(path);
-                var durations = new List<int>(frames.Count);
-
-                for (int i = 0; i < frames.Count; i++)
-                    durations.Add(i < delays.Count ? delays[i] : 100);
-
-                // Only whole frames are kept, and a dropped frame's time is added to
-                // the one that stays, so long GIFs keep their speed and act.
-                int budget = FrameBudget(frames[0]);
-                int stride = Math.Max(1, (int)Math.Ceiling(frames.Count / (double)budget));
-
-                var pictures = new List<BitmapSource>();
-                var timings = new List<int>();
-                int pending = 0;
-
-                // A layered, transparent window has to recompose itself on every
-                // frame, so short GIF frames are merged into ~12 per second. The
-                // picture still plays at the speed the file asks for.
-                const int MinFrame = 80;
-
-                for (int i = 0; i < frames.Count; i++)
+                BitmapSource image = decoder.Frames[0];
+                if (!image.IsFrozen)
                 {
-                    pending += durations[i];
-
-                    bool last = i == frames.Count - 1;
-
-                    if (!last && !(i % stride == 0 && pending >= MinFrame))
-                        continue;
-
-                    var frame = frames[i];
-
-                    if (!frame.IsFrozen && frame.CanFreeze)
-                        frame.Freeze();
-
-                    pictures.Add(frame);
-                    timings.Add(Math.Clamp(pending, 30, 4000));
-                    pending = 0;
+                    if (!image.CanFreeze)
+                        throw new InvalidDataException("The selected image cannot be shared with the UI renderer.");
+                    image.Freeze();
                 }
 
-                var dispatcher = Application.Current?.Dispatcher;
-                if (dispatcher is null)
-                    return;
-
-                dispatcher.BeginInvoke(() =>
+                Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
-                    if (token != _backgroundToken)
+                    if (token != _backgroundToken || !String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
                         return;
 
-                    var brush = new ImageBrush(pictures[0])
-                    {
-                        Stretch = Stretch.UniformToFill,
-                        AlignmentX = AlignmentX.Center,
-                        AlignmentY = AlignmentY.Center,
-                        Opacity = opacity
-                    };
-
-                    _backgroundBrush = brush;
-                    _backgroundPath = path;
-                    _gifFrame = 0;
-
-                    if (pictures.Count > 1)
-                    {
-                        _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(timings[0]) };
-
-                        _gifTimer.Tick += (_, _) =>
-                        {
-                            // Nothing is repainted while BuffStrap is in the background
-                            // or minimised, so a GIF never costs anything it cannot show.
-                            if (Application.Current?.Windows.Cast<Window>().Any(w => w.IsActive) != true)
-                                return;
-
-                            _gifFrame = (_gifFrame + 1) % pictures.Count;
-                            brush.ImageSource = pictures[_gifFrame];
-
-                            // Each frame keeps its own delay in the file.
-                            _gifTimer!.Interval = TimeSpan.FromMilliseconds(timings[_gifFrame]);
-                        };
-
-                        _gifTimer.Start();
-                    }
-
+                    _backgroundSource = image;
                     RefreshWindows(restyle: false);
                 });
             }
             catch (Exception ex)
             {
-                App.Logger.WriteLine("ThemeManager::DecodeBackground", ex.ToString());
-            }
-        }
-
-        /// <summary>
-        /// Reads the delay of every GIF frame straight from the file, in
-        /// milliseconds. Anything that is not a GIF gets one frame's worth.
-        /// </summary>
-        private static List<int> ReadGifDelays(string path)
-        {
-            var delays = new List<int>();
-
-            try
-            {
-                byte[] data = File.ReadAllBytes(path);
-
-                if (data.Length < 13 || Encoding.ASCII.GetString(data, 0, 3) != "GIF")
-                    return delays;
-
-                int p = 6;
-                int screen = data[p + 4];
-                p += 7;
-
-                if ((screen & 0x80) != 0)
-                    p += 3 * (1 << ((screen & 0x07) + 1));
-
-                int last = 0;
-
-                while (p < data.Length)
+                App.Logger.WriteLine("ThemeManager::DecodeStaticBackground", ex.ToString());
+                Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
-                    byte block = data[p++];
-
-                    if (block == 0x21)
-                    {
-                        if (p >= data.Length) break;
-
-                        byte label = data[p++];
-
-                        if (label == 0xF9 && p + 4 < data.Length && data[p] == 4)
-                        {
-                            int delay = data[p + 2] | (data[p + 3] << 8);
-                            // 0 and 1 hundredths are shown as 100ms by every browser.
-                            last = delay <= 1 ? 100 : delay * 10;
-                        }
-
-                        while (p < data.Length && data[p] != 0)
-                            p += 1 + data[p];
-
-                        p++;
-                    }
-                    else if (block == 0x2C)
-                    {
-                        if (p + 9 > data.Length) break;
-
-                        int image = data[p + 8];
-                        p += 9;
-
-                        if ((image & 0x80) != 0)
-                            p += 3 * (1 << ((image & 0x07) + 1));
-
-                        p++; // LZW minimum code size
-
-                        while (p < data.Length && data[p] != 0)
-                            p += 1 + data[p];
-
-                        p++;
-                        delays.Add(last == 0 ? 100 : last);
-                        last = 0;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
+                    if (token == _backgroundToken && String.Equals(path, _backgroundPath, StringComparison.OrdinalIgnoreCase))
+                        ApplyBackgroundGradient(Active);
+                });
             }
-            catch (Exception ex)
-            {
-                App.Logger.WriteLine("ThemeManager::ReadGifDelays", ex.Message);
-            }
-
-            return delays;
         }
 
-        /// <summary>
-        /// How many frames fit in a sensible amount of memory for one picture,
-        /// based on the size of a single frame.
-        /// </summary>
-        private static int FrameBudget(BitmapSource frame)
-        {
-            long perFrame = Math.Max(1L, (long)frame.PixelWidth * frame.PixelHeight * 4);
-            long budget = 384L * 1024 * 1024;
-
-            return (int)Math.Clamp(budget / perFrame, 30, 600);
-        }
-
-        /// <summary>Releases the animated background, so no frames tick while the app exits.</summary>
+        /// <summary>Stops pending image work and releases theme artwork at application shutdown.</summary>
         public static void Shutdown()
         {
             _backgroundToken++;
-            _gifTimer?.Stop();
-            _gifTimer = null;
             _backgroundBrush = null;
+            _backgroundSource = null;
             _backgroundPath = null;
+            StopThemeSong();
         }
 
         public static void Save() => App.Settings.Save();
@@ -707,7 +763,11 @@ namespace Bloxstrap.Utility
             App.Settings.Prop.Themes[index].Name = newName;
 
             if (App.Settings.Prop.ActiveThemeName?.Equals(oldName, StringComparison.OrdinalIgnoreCase) == true)
+            {
                 App.Settings.Prop.ActiveThemeName = newName;
+                if (Active is not null && Active.Name.Equals(oldName, StringComparison.OrdinalIgnoreCase))
+                    Active.Name = newName;
+            }
 
             App.Settings.Save();
             return true;
@@ -746,6 +806,9 @@ namespace Bloxstrap.Utility
             portable.BackgroundData = ReadBase64(theme.BackgroundImage);
             portable.IconData = ReadBase64(theme.IconPath);
             portable.FontData = ReadBase64(theme.FontPath);
+            portable.ThemeSongData = ReadBase64(theme.ThemeSongPath);
+            portable.ThemeSongExtension = theme.ThemeSongPath is null ? null : Path.GetExtension(theme.ThemeSongPath);
+            portable.BackgroundImage = portable.IconPath = portable.FontPath = portable.ThemeSongPath = null;
 
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(portable);
 
@@ -771,6 +834,9 @@ namespace Bloxstrap.Utility
         /// <summary>Decrypts a shared theme, rejecting anything that fails the check.</summary>
         public static LauncherTheme Import(string path)
         {
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.Length > 110L * 1024 * 1024)
+                throw new InvalidDataException("The theme file is too large to import.");
             byte[] data = File.ReadAllBytes(path);
             int header = Magic.Length;
 
@@ -807,6 +873,13 @@ namespace Bloxstrap.Utility
             if (IsPreset(theme.Name)) theme.Name += " (imported)";
 
             theme.BackgroundOpacity = Math.Clamp(theme.BackgroundOpacity, 0, 1);
+            theme.PanelOpacity = Math.Clamp(theme.PanelOpacity, 0.35, 1);
+            theme.BackgroundFit = theme.BackgroundFit is "Contain" or "Fill" ? theme.BackgroundFit : "Cover";
+            theme.BackgroundZoom = Math.Clamp(theme.BackgroundZoom, 0.5, 3);
+            theme.ButtonGradientAngle = Math.Clamp(theme.ButtonGradientAngle, 0, 360);
+            theme.BackgroundGradientAngle = Math.Clamp(theme.BackgroundGradientAngle, 0, 360);
+            theme.BackgroundFocusX = Math.Clamp(theme.BackgroundFocusX, 0, 1);
+            theme.BackgroundFocusY = Math.Clamp(theme.BackgroundFocusY, 0, 1);
 
             string directory = Path.Combine(ThemesRoot, SafeName(theme.Name));
             Directory.CreateDirectory(directory);
@@ -814,12 +887,13 @@ namespace Bloxstrap.Utility
             theme.BackgroundImage = WriteAsset(directory, "background", theme.BackgroundData);
             theme.IconPath = WriteAsset(directory, "icon", theme.IconData);
             theme.FontPath = WriteAsset(directory, "font", theme.FontData);
-            theme.BackgroundData = theme.IconData = theme.FontData = null;
+            theme.ThemeSongPath = WriteAsset(directory, "song", theme.ThemeSongData, theme.ThemeSongExtension);
+            theme.BackgroundData = theme.IconData = theme.FontData = theme.ThemeSongData = null;
 
             return theme;
         }
 
-        private static string? WriteAsset(string directory, string prefix, string? base64)
+        private static string? WriteAsset(string directory, string prefix, string? base64, string? requestedExtension = null)
         {
             if (String.IsNullOrWhiteSpace(base64)) return null;
 
@@ -827,12 +901,17 @@ namespace Bloxstrap.Utility
             try { bytes = Convert.FromBase64String(base64); }
             catch (FormatException) { return null; }
 
-            if (bytes.Length == 0 || bytes.Length > MaxAssetBytes) return null;
+            if (bytes.Length == 0) return null;
+            if (bytes.Length > MaxAssetBytes)
+                throw new InvalidDataException($"Each theme asset must be no larger than {MaxAssetBytes / 1024 / 1024} MB.");
 
             string extension = prefix switch
             {
                 "font" => bytes.Length > 4 && bytes[0] == 0x4F && bytes[1] == 0x54 ? ".otf" : ".ttf",
                 "icon" => ".png",
+                "song" when new[] { ".mp3", ".wav", ".aiff", ".aif", ".wma", ".m4a" }
+                    .Contains((requestedExtension ?? "").ToLowerInvariant()) => requestedExtension!.ToLowerInvariant(),
+                "song" => throw new InvalidDataException("The theme song format is not supported."),
                 _ => GuessImageExtension(bytes)
             };
 
@@ -860,10 +939,46 @@ namespace Bloxstrap.Utility
             {
                 if (path is null || !File.Exists(path)) return null;
                 var info = new FileInfo(path);
-                if (info.Length == 0 || info.Length > MaxAssetBytes) return null;
+                if (info.Length == 0) return null;
+                if (info.Length > MaxAssetBytes)
+                    throw new InvalidDataException($"Theme assets must be no larger than {MaxAssetBytes / 1024 / 1024} MB.");
                 return Convert.ToBase64String(File.ReadAllBytes(path));
             }
+            catch (InvalidDataException) { throw; }
             catch (Exception) { return null; }
+        }
+
+        private sealed class LoopingAudioReader : WaveStream
+        {
+            private readonly AudioFileReader _reader;
+            public LoopingAudioReader(AudioFileReader reader) => _reader = reader;
+            public override WaveFormat WaveFormat => _reader.WaveFormat;
+            public override long Length => _reader.Length;
+            public override long Position
+            {
+                get => _reader.Position;
+                set => _reader.Position = value;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int total = 0;
+                while (total < count)
+                {
+                    int read = _reader.Read(buffer, offset + total, count - total);
+                    if (read > 0)
+                    {
+                        total += read;
+                        continue;
+                    }
+
+                    _reader.Position = 0;
+                    read = _reader.Read(buffer, offset + total, count - total);
+                    if (read <= 0) break;
+                    total += read;
+                }
+                return total;
+            }
         }
 
         private static byte[] Combine(byte[] first, byte[] second)

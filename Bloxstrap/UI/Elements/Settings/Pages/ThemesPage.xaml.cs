@@ -3,14 +3,16 @@ using Bloxstrap.Utility;
 using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MediaFont = System.Windows.Media.FontFamily;
 
 namespace Bloxstrap.UI.Elements.Settings.Pages
 {
     /// <summary>
-    /// Theme editor: accent, button gradient, panels, background, icon and font,
+    /// Theme editor: accent, panels, background, icon, font and soundtrack,
     /// with the built-in Default preset, up to 15 saved themes and an encrypted
     /// exchange format.
     ///
@@ -38,19 +40,21 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         private enum ColourTarget
         {
             Accent,
-            GradientStart,
-            GradientEnd,
-            Panel
+            Panel,
+            BackgroundStart,
+            BackgroundEnd
         }
 
         private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
-        private LauncherTheme _draft = new();
+        private LauncherTheme _draft = ThemeManager.Find(App.Settings.Prop.ActiveThemeName)?.Clone() ?? ThemeManager.Default.Clone();
         private List<FontChoice> _fonts = new();
         private ColourTarget _colourTarget = ColourTarget.Accent;
         private bool _loading;
         private bool _built;
         private bool _isPreset;
+        private bool _focusDragging;
+        private string? _focusPreviewPath;
 
         /// <summary>The saved theme being edited, or null for a preset or a new draft.</summary>
         private string? _savedName;
@@ -86,6 +90,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             ThemeList.ItemsSource = entries;
             CountText.Text = $"{ThemeManager.Saved.Count} of 15 of your own themes";
 
+            // Always reopen on the persisted active theme rather than a transient
+            // editor draft or the LauncherTheme model's "New theme" default.
+            var activeTheme = ThemeManager.Find(App.Settings.Prop.ActiveThemeName);
+            if (activeTheme is not null)
+                _draft = activeTheme.Clone();
+            else if (!_built)
+                _draft = ThemeManager.Default.Clone();
+
+            _isPreset = ThemeManager.IsPreset(_draft.Name);
+            _savedName = _isPreset ? null : _draft.Name;
             ThemeList.SelectedItem = entries.FirstOrDefault(x => x.Name.Equals(_draft.Name, StringComparison.OrdinalIgnoreCase));
 
             _loading = false;
@@ -118,27 +132,51 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _loading = true;
 
             NameBox.Text = _draft.Name;
+            NameBox.IsEnabled = !_isPreset;
 
             var accent = ParseColour(_draft.AccentColor);
             AccentSwatch.Background = new SolidColorBrush(accent);
             AccentText.Text = _draft.AccentColor.ToUpperInvariant();
 
-            var start = ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor);
-            var end = ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor);
-            GradientStartSwatch.Background = new SolidColorBrush(start);
-            GradientEndSwatch.Background = new SolidColorBrush(end);
-            GradientText.Text = _draft.ButtonStartColor is null
-                ? "Flat accent"
-                : $"{_draft.ButtonStartColor.ToUpperInvariant()} to {(end).ToString()[3..]}";
-
             var panel = ParseColour(_draft.PanelColor ?? "#202020");
             PanelSwatch.Background = new SolidColorBrush(panel);
             PanelText.Text = _draft.PanelColor?.ToUpperInvariant() ?? "Default";
+            PanelOpacitySlider.Value = Math.Clamp(_draft.PanelOpacity, 0.35, 1);
+            PanelOpacityText.Text = $"{(int)Math.Round(_draft.PanelOpacity * 100)}%";
 
+            var backgroundStart = ParseColour(_draft.BackgroundStartColor ?? "#202020");
+            var backgroundEnd = ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020");
+            BackgroundStartSwatch.Background = new SolidColorBrush(backgroundStart);
+            BackgroundEndSwatch.Background = new SolidColorBrush(backgroundEnd);
+            BackgroundGradientText.Text = _draft.BackgroundStartColor is null && _draft.BackgroundEndColor is null
+                ? "None"
+                : $"{_draft.BackgroundStartColor ?? _draft.BackgroundEndColor} to {_draft.BackgroundEndColor ?? _draft.BackgroundStartColor}";
+
+            BackgroundAngleSlider.Value = Math.Clamp(_draft.BackgroundGradientAngle, 0, 360);
+            BackgroundAngleText.Text = $"{(int)Math.Round(_draft.BackgroundGradientAngle)}°";
             OpacitySlider.Value = _draft.BackgroundOpacity;
             OpacityText.Text = $"{(int)Math.Round(_draft.BackgroundOpacity * 100)}%";
 
             BackgroundText.Text = _draft.BackgroundImage is null ? "None" : Path.GetFileName(_draft.BackgroundImage);
+            BackgroundFitBox.SelectedItem = BackgroundFitBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => String.Equals(item.Content?.ToString(), _draft.BackgroundFit, StringComparison.OrdinalIgnoreCase));
+            BackgroundZoomSlider.Value = Math.Clamp(_draft.BackgroundZoom, 0.5, 3);
+            BackgroundZoomText.Text = $"{_draft.BackgroundZoom:0.0}×";
+            if (_draft.BackgroundImage is null)
+            {
+                _focusPreviewPath = null;
+                ImageFocusPreview.Source = null;
+                ImageFocusPreview.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                ImageFocusPreview.Visibility = Visibility.Visible;
+                if (!String.Equals(_focusPreviewPath, _draft.BackgroundImage, StringComparison.OrdinalIgnoreCase))
+                    ImageFocusPreview.Source = null;
+                LoadImageFocusPreview(_draft.BackgroundImage);
+            }
+            PositionFocusMarker();
+            ThemeSongText.Text = _draft.ThemeSongPath is null ? "None" : Path.GetFileName(_draft.ThemeSongPath);
             IconText.Text = _draft.IconPath is null ? "Default" : Path.GetFileName(_draft.IconPath);
             FontText.Text = _draft.FontPath is not null
                 ? "Imported: " + Path.GetFileName(_draft.FontPath)
@@ -188,6 +226,13 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             if (desired.Length > 60)
                 desired = desired[..60];
 
+            if (desired.Length == 0)
+            {
+                NameHint.Text = "Theme names cannot be empty.";
+                NameHint.Visibility = Visibility.Visible;
+                return;
+            }
+
             if (!desired.Equals(_savedName, StringComparison.Ordinal))
             {
                 if (!ThemeManager.Rename(ThemeManager.Find(_savedName) ?? _draft, desired))
@@ -204,6 +249,26 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _draft.Name = _savedName!;
             ThemeManager.Store(_draft.Clone());
+            if (!String.Equals(NameBox.Text.Trim(), _savedName, StringComparison.Ordinal))
+                NameBox.Text = _savedName!;
+            NameHint.Visibility = Visibility.Collapsed;
+
+            // Update the visible row without rebinding the whole ListBox. Rebinding
+            // during a name edit discarded selection/focus and caused the white flash.
+            if (ThemeList.SelectedItem is ThemeEntry selected)
+            {
+                selected.Name = _savedName!;
+                ThemeList.Items.Refresh();
+            }
+        }
+
+        private void NameBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!_loading && !_isPreset)
+            {
+                _saveTimer.Stop();
+                Persist();
+            }
         }
 
         private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -219,6 +284,16 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             }
         }
 
+        private void PanelOpacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || PanelOpacityText is null) return;
+
+            _draft.PanelOpacity = Math.Clamp(e.NewValue, 0.35, 1);
+            PanelOpacityText.Text = $"{(int)Math.Round(_draft.PanelOpacity * 100)}%";
+            ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
+        }
+
         private void Opacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             // The slider raises this while the XAML is still being read, before the
@@ -227,7 +302,168 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _draft.BackgroundOpacity = e.NewValue;
             OpacityText.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
-            ThemeManager.SetBackgroundOpacity(e.NewValue);
+            ThemeManager.SetBackgroundOpacity(_draft, e.NewValue);
+            QueueSave();
+        }
+
+        private void BackgroundAngle_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || BackgroundAngleText is null) return;
+
+            _draft.BackgroundGradientAngle = e.NewValue;
+            BackgroundAngleText.Text = $"{(int)Math.Round(e.NewValue)}°";
+            ThemeManager.PreviewBrushes(_draft);
+            QueueSave();
+        }
+
+        private void BackgroundFit_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || BackgroundFitBox.SelectedItem is not ComboBoxItem item) return;
+
+            string? value = item.Content?.ToString();
+            _draft.BackgroundFit = value == "Contain" || value == "Fill" ? value : "Cover";
+            PositionFocusMarker();
+            ThemeManager.RefreshBackgroundPosition(_draft);
+            QueueSave();
+        }
+
+        private void BackgroundZoom_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_loading || BackgroundZoomText is null) return;
+
+            _draft.BackgroundZoom = Math.Clamp(e.NewValue, 0.5, 3);
+            BackgroundZoomText.Text = $"{_draft.BackgroundZoom:0.0}×";
+            PositionFocusMarker();
+            ThemeManager.RefreshBackgroundPosition(_draft);
+            QueueSave();
+        }
+
+        private void ImageFocusCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _focusDragging = true;
+            ImageFocusCanvas.CaptureMouse();
+            SetImageFocus(e.GetPosition(ImageFocusCanvas));
+            e.Handled = true;
+        }
+
+        private void ImageFocusCanvas_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (_focusDragging && e.LeftButton == MouseButtonState.Pressed)
+                SetImageFocus(e.GetPosition(ImageFocusCanvas));
+        }
+
+        private void ImageFocusCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_focusDragging) return;
+            SetImageFocus(e.GetPosition(ImageFocusCanvas));
+            _focusDragging = false;
+            ImageFocusCanvas.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void SetImageFocus(Point point)
+        {
+            if (ImageFocusCanvas.ActualWidth <= 0 || ImageFocusCanvas.ActualHeight <= 0) return;
+
+            double canvasWidth = ImageFocusCanvas.ActualWidth;
+            double canvasHeight = ImageFocusCanvas.ActualHeight;
+            var layout = CalculateFocusPreviewLayout(canvasWidth, canvasHeight);
+            _draft.BackgroundFocusX = Math.Clamp((point.X - layout.OffsetX) / layout.Width, 0, 1);
+            _draft.BackgroundFocusY = Math.Clamp((point.Y - layout.OffsetY) / layout.Height, 0, 1);
+            PositionFocusMarker();
+            ThemeManager.RefreshBackgroundPosition(_draft);
+            QueueSave();
+        }
+
+        private void PositionFocusMarker()
+        {
+            if (ImageFocusCanvas is null || ImageFocusMarker is null) return;
+            double canvasWidth = ImageFocusCanvas.ActualWidth;
+            double canvasHeight = ImageFocusCanvas.ActualHeight;
+            var layout = CalculateFocusPreviewLayout(canvasWidth, canvasHeight);
+            if (ImageFocusPreview is not null)
+            {
+                ImageFocusPreview.Stretch = Stretch.Fill;
+                ImageFocusPreview.HorizontalAlignment = HorizontalAlignment.Left;
+                ImageFocusPreview.VerticalAlignment = VerticalAlignment.Top;
+                ImageFocusPreview.Width = layout.Width;
+                ImageFocusPreview.Height = layout.Height;
+                ImageFocusPreview.RenderTransform = new TranslateTransform(layout.OffsetX, layout.OffsetY);
+            }
+            double markerX = layout.OffsetX + _draft.BackgroundFocusX * layout.Width;
+            double markerY = layout.OffsetY + _draft.BackgroundFocusY * layout.Height;
+            Canvas.SetLeft(ImageFocusMarker, markerX - ImageFocusMarker.Width / 2);
+            Canvas.SetTop(ImageFocusMarker, markerY - ImageFocusMarker.Height / 2);
+            Canvas.SetLeft(ImageFocusDot, markerX - ImageFocusDot.Width / 2);
+            Canvas.SetTop(ImageFocusDot, markerY - ImageFocusDot.Height / 2);
+        }
+
+        private (double Width, double Height, double OffsetX, double OffsetY) CalculateFocusPreviewLayout(double canvasWidth, double canvasHeight)
+        {
+            double imageWidth = ImageFocusPreview?.Source is BitmapSource bitmap ? bitmap.PixelWidth : canvasWidth;
+            double imageHeight = ImageFocusPreview?.Source is BitmapSource source ? source.PixelHeight : canvasHeight;
+            if (imageWidth <= 0 || imageHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0)
+                return (canvasWidth, canvasHeight, 0, 0);
+
+            string fit = _draft.BackgroundFit ?? "Cover";
+            double scale = fit == "Contain"
+                ? Math.Min(canvasWidth / imageWidth, canvasHeight / imageHeight)
+                : fit == "Fill" ? 1 : Math.Max(canvasWidth / imageWidth, canvasHeight / imageHeight);
+            double zoom = Math.Clamp(_draft.BackgroundZoom, 0.5, 3);
+            double width = (fit == "Fill" ? canvasWidth : imageWidth * scale) * zoom;
+            double height = (fit == "Fill" ? canvasHeight : imageHeight * scale) * zoom;
+            return (width, height, (canvasWidth - width) / 2, (canvasHeight - height) / 2);
+        }
+
+        private void LoadImageFocusPreview(string? path)
+        {
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path) || path == _focusPreviewPath) return;
+            _focusPreviewPath = path;
+
+            // Decode just the preview frame off the dispatcher. GIFs are shown as a
+            // still preview here; the window keeps using the animated renderer.
+            var worker = new Thread(() =>
+            {
+                try
+                {
+                    var decoder = BitmapDecoder.Create(new Uri(path, UriKind.Absolute),
+                        BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnLoad);
+                    if (decoder.Frames.Count == 0) return;
+                    BitmapSource frame = decoder.Frames[0];
+                    if (frame.PixelWidth > 960)
+                    {
+                        double ratio = 960.0 / frame.PixelWidth;
+                        frame = new TransformedBitmap(frame, new ScaleTransform(ratio, ratio));
+                    }
+                    if (frame.CanFreeze) frame.Freeze();
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (String.Equals(_draft.BackgroundImage, path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            ImageFocusPreview.Source = frame;
+                            ImageFocusPreview.Visibility = Visibility.Visible;
+                            PositionFocusMarker();
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine("ThemesPage::LoadImageFocusPreview", ex.Message);
+                }
+            }) { IsBackground = true, Name = "Theme image preview" };
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
+        }
+
+        private void BackToMainMenu_Click(object sender, RoutedEventArgs e)
+        {
+            // Flush the debounced editor save before leaving this page, then return
+            // to the launcher's home page without closing the Settings window.
+            _saveTimer.Stop();
+            Persist();
+
+            if (Window.GetWindow(this) is MainWindow settingsWindow)
+                settingsWindow.ReturnToMainMenu();
         }
 
         private void New_Click(object sender, RoutedEventArgs e)
@@ -268,9 +504,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
         // ---------------------------------------------------------- colours
 
         private void Accent_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Accent);
-        private void GradientStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientStart);
-        private void GradientEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.GradientEnd);
         private void Panel_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.Panel);
+        private void BackgroundStart_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundStart);
+        private void BackgroundEnd_Click(object sender, RoutedEventArgs e) => OpenPicker(sender, ColourTarget.BackgroundEnd);
 
         private void OpenPicker(object sender, ColourTarget target)
         {
@@ -278,9 +514,9 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             Picker.SelectedColor = target switch
             {
-                ColourTarget.GradientStart => ParseColour(_draft.ButtonStartColor ?? _draft.AccentColor),
-                ColourTarget.GradientEnd => ParseColour(_draft.ButtonEndColor ?? _draft.AccentColor),
                 ColourTarget.Panel => ParseColour(_draft.PanelColor ?? "#202020"),
+                ColourTarget.BackgroundStart => ParseColour(_draft.BackgroundStartColor ?? _draft.BackgroundEndColor ?? "#202020"),
+                ColourTarget.BackgroundEnd => ParseColour(_draft.BackgroundEndColor ?? _draft.BackgroundStartColor ?? "#202020"),
                 _ => ParseColour(_draft.AccentColor)
             };
 
@@ -297,20 +533,20 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             switch (_colourTarget)
             {
-                case ColourTarget.GradientStart:
-                    _draft.ButtonStartColor = hex;
-                    GradientStartSwatch.Background = new SolidColorBrush(colour);
-                    break;
-
-                case ColourTarget.GradientEnd:
-                    _draft.ButtonEndColor = hex;
-                    GradientEndSwatch.Background = new SolidColorBrush(colour);
-                    break;
-
                 case ColourTarget.Panel:
                     _draft.PanelColor = hex;
                     PanelSwatch.Background = new SolidColorBrush(colour);
                     PanelText.Text = hex.ToUpperInvariant();
+                    break;
+
+                case ColourTarget.BackgroundStart:
+                    _draft.BackgroundStartColor = hex;
+                    BackgroundStartSwatch.Background = new SolidColorBrush(colour);
+                    break;
+
+                case ColourTarget.BackgroundEnd:
+                    _draft.BackgroundEndColor = hex;
+                    BackgroundEndSwatch.Background = new SolidColorBrush(colour);
                     break;
 
                 default:
@@ -320,7 +556,11 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
                     break;
             }
 
-            // Cheap while dragging: repaint the brushes, do not restyle windows.
+            BackgroundGradientText.Text = _draft.BackgroundStartColor is null && _draft.BackgroundEndColor is null
+                ? "None"
+                : $"{_draft.BackgroundStartColor ?? _draft.BackgroundEndColor} to {_draft.BackgroundEndColor ?? _draft.BackgroundStartColor}";
+
+            // Cheap while dragging: repaint shared brushes; do not restyle windows.
             ThemeManager.PreviewBrushes(_draft);
             QueueSave();
         }
@@ -333,18 +573,18 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             _saveTimer.Start();
         }
 
-        private void GradientClear_Click(object sender, RoutedEventArgs e)
+        private void PanelClear_Click(object sender, RoutedEventArgs e)
         {
-            _draft.ButtonStartColor = null;
-            _draft.ButtonEndColor = null;
+            _draft.PanelColor = null;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
         }
 
-        private void PanelClear_Click(object sender, RoutedEventArgs e)
+        private void BackgroundGradientClear_Click(object sender, RoutedEventArgs e)
         {
-            _draft.PanelColor = null;
+            _draft.BackgroundStartColor = null;
+            _draft.BackgroundEndColor = null;
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
@@ -374,6 +614,73 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
             ThemeManager.ApplySilently(_draft);
             QueueSave();
             UpdateFields();
+        }
+
+        private void PickThemeSong_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isPreset)
+            {
+                Frontend.ShowMessageBox("Duplicate the built-in theme before adding a song.", MessageBoxImage.Information);
+                return;
+            }
+
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose a looping theme song (20 MB maximum)",
+                Filter = "Audio files (*.mp3;*.wav;*.aiff;*.aif;*.wma;*.m4a)|*.mp3;*.wav;*.aiff;*.aif;*.wma;*.m4a"
+            };
+            if (dialog.ShowDialog() != true) return;
+
+            try
+            {
+                var info = new FileInfo(dialog.FileName);
+                if (info.Length == 0 || info.Length > ThemeManager.MaxAssetBytes)
+                    throw new InvalidDataException("Theme songs must be between 1 byte and 20 MB.");
+
+                string extension = info.Extension.ToLowerInvariant();
+                string safeName = new string((_savedName ?? _draft.Name).Select(c =>
+                    Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
+                string directory = Path.Combine(ThemeManager.ThemesRoot, String.IsNullOrWhiteSpace(safeName) ? "theme" : safeName);
+                Directory.CreateDirectory(directory);
+                string destination = Path.Combine(directory, "theme-song" + extension);
+                File.Copy(dialog.FileName, destination, true);
+
+                _draft.ThemeSongPath = destination;
+                _draft.ThemeSongExtension = extension;
+                ThemeSongText.Text = Path.GetFileName(destination);
+                // Persist the portable local asset immediately; don't depend on the
+                // editor debounce timer before the user closes BuffStrap.
+                if (_savedName is null)
+                {
+                    _draft.Name = NextName();
+                    _savedName = _draft.Name;
+                    if (!ThemeManager.Store(_draft.Clone()))
+                        throw new InvalidOperationException("You already have 15 themes. Delete one before adding a song.");
+                    _isPreset = false;
+                }
+                else
+                {
+                    ThemeManager.Store(_draft.Clone());
+                }
+                ThemeManager.Apply(_draft);
+                App.Settings.Save();
+                RefreshAll();
+            }
+            catch (Exception ex)
+            {
+                Frontend.ShowMessageBox("Could not use that theme song.\n\n" + ex.Message, MessageBoxImage.Error);
+            }
+        }
+
+        private void ClearThemeSong_Click(object sender, RoutedEventArgs e)
+        {
+            _draft.ThemeSongPath = null;
+            _draft.ThemeSongExtension = null;
+            ThemeSongText.Text = "None";
+            ThemeManager.Store(_draft.Clone());
+            ThemeManager.Apply(_draft);
+            App.Settings.Save();
+            QueueSave();
         }
 
         private void PickIcon_Click(object sender, RoutedEventArgs e)
@@ -494,6 +801,7 @@ namespace Bloxstrap.UI.Elements.Settings.Pages
 
             _isPreset = false;
             _savedName = _draft.Name;
+            ThemeManager.Apply(_draft);
 
             RefreshAll();
         }
