@@ -11,19 +11,17 @@ tag="${2:?tag required}"
 primary="${3:?url required}"
 zip="${4:-}"
 
-# Alpha.33 announcement: concise, categorized, and limited to player-facing changes.
-if [ "$tag" = "v1.8.2-alpha.33" ]; then
-  raw=$'Added
-Custom theme editor with live colour, gradient, panel, and background controls
-Background image editor with fit, zoom, focal positioning, and GIF support
-Theme asset import/export for icons, fonts, and looping music
-Back-to-main-menu action on Settings → Themes
-Alpha debug console and shareable diagnostic log
-Fixed
-Theme background rendering and opacity control
-Settings-to-menu navigation and window resizing
+# Include a concise player-facing changelog for this release.
+previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
+if [ "$tag" = "v1.8.2-alpha.34" ]; then
+  raw=$'Fixed
+Window resizing and title-bar dragging glitches
+Clarified background image opacity: 0% invisible, 100% fully visible
+Restored background image fit, zoom, and focus editor controls
+Moved Back to main menu to the bottom of the Themes page
+Fixed narrow custom message-box layout
 Removed
-Manual title-bar window dragging that conflicted with native resize'
+Manual title-bar window movement that conflicted with native resizing'
 else
   raw=""
 fi

@@ -202,12 +202,12 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.33**
-            - Rebuilt theme editor with live preview, custom theme management, gradients, and glass-style panel opacity.
-            - Background image fit (Cover / Contain / Fill), zoom, focus positioning, smooth opacity control, and animated GIF support.
-            - Theme icon, font, and looping soundtrack assets, plus encrypted `.buffstrap` import/export.
-            - Back to main menu action from Settings → Themes.
-            - Alpha-only debug console: press Alt+D, then open Global Settings. It logs app and UI diagnostics without recording typed text or control values.
+            **What's new in alpha.34**
+            - Fixed window resize and title-bar dragging glitches; removed custom manual window movement.
+            - Clarified background image opacity: 0% is invisible and 100% is fully visible.
+            - Restored the background image fit, zoom, and focus editor controls.
+            - Moved Back to main menu to the bottom of the Themes page beside the other actions.
+            - Fixed the narrow custom message-box layout.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 
