@@ -134,7 +134,7 @@ internal static class Program
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
             var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
-            Assert(settingsWindow.FindName("BackToMainMenuButton") is Button,
+            Assert(LogicalTreeHelper.FindLogicalNode(settingsWindow, "BackToMainMenuButton") is Button,
                 "The Settings footer is missing its Back to main menu action.");
 
             // Button-fill gradient customization was intentionally removed; the
