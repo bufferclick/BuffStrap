@@ -167,6 +167,33 @@ namespace Bloxstrap.Utility
 
         /// <summary>Custom backdrop, or transparent to preserve the stock no-background appearance.</summary>
         public static Brush WindowBackgroundBrush => _backgroundBrush ?? Brushes.Transparent;
+
+        public static bool BackgroundAnimationAllowed => _backgroundPath is not null;
+        public static Enums.BackgroundFit BackgroundFitMode =>
+            String.Equals(Active?.BackgroundFit, "Fit", StringComparison.OrdinalIgnoreCase)
+                ? Enums.BackgroundFit.Fit : Enums.BackgroundFit.Cover;
+        public static double BackgroundZoom => Math.Clamp(Active?.BackgroundZoom ?? 1, 0.05, 8);
+        public static double BackgroundFocusX => Math.Clamp(Active?.BackgroundFocusX ?? 0.5, 0, 1);
+        public static double BackgroundFocusY => Math.Clamp(Active?.BackgroundFocusY ?? 0.5, 0, 1);
+
+        public static Size GetImageLogicalSize(string path)
+        {
+            try
+            {
+                if (String.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var stream = File.OpenRead(path);
+                    Span<byte> header = stackalloc byte[13];
+                    if (stream.Read(header) == header.Length && header[0] == (byte)'G' && header[1] == (byte)'I' && header[2] == (byte)'F')
+                        return new Size(header[6] | (header[7] << 8), header[8] | (header[9] << 8));
+                }
+                var decoder = BitmapDecoder.Create(new Uri(path, UriKind.Absolute), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                if (decoder.Frames.Count > 0) return new Size(decoder.Frames[0].PixelWidth, decoder.Frames[0].PixelHeight);
+            }
+            catch (Exception ex) { App.Logger.WriteLine("ThemeManager::GetImageLogicalSize", ex.Message); }
+            return new Size(0, 0);
+        }
+
         public static string? BackgroundImagePath => _backgroundPath;
         public static BitmapSource? BackgroundImageSource => _backgroundSource;
         public static double BackgroundOpacity => Math.Clamp(Active?.BackgroundOpacity ?? 0.35, 0, 1);

@@ -34,6 +34,8 @@ namespace Bloxstrap.UI.Elements.Base
         private string? _layoutFit;
         private readonly DispatcherTimer _backgroundLayoutTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
+        protected virtual bool AnimateThemeBackground => true;
+
         /// <summary>Enable accurate non-client resize hit testing for this borderless window.</summary>
         public bool EnableNativeResizeHitTesting { get; set; }
 
@@ -205,7 +207,7 @@ namespace Bloxstrap.UI.Elements.Base
 
                 try
                 {
-                    if (String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
+                    if (AnimateThemeBackground && String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase))
                     {
                         XamlAnimatedGif.AnimationBehavior.SetRepeatBehavior(image,
                             System.Windows.Media.Animation.RepeatBehavior.Forever);
