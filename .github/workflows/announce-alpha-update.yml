@@ -24,7 +24,7 @@ jobs:
           fi
 
           short_commit="${COMMIT:0:7}"
-          content=$(jq -n --arg text "BuffStrap alpha.32 test update is ready on GitHub. This build adds the completed theme editor features (gradients, glass panel opacity, image fit/focus/zoom, GIF backgrounds, theme assets and import/export), plus the Themes-page Back to main menu action and alpha-only debug console. Build commit: ${short_commit}. Download/check the GitHub Actions artifact here: https://github.com/bufferclick/BuffStrap/actions/runs/${RUN_ID}" '{content: $text}')
+          content=$(jq -n --arg text "BuffStrap alpha.36 test update is ready on GitHub. This build adds the completed theme editor features (gradients, glass panel opacity, image fit/focus/zoom, GIF backgrounds, theme assets and import/export), plus the Themes-page Back to main menu action and alpha-only debug console. Build commit: ${short_commit}. Download/check the GitHub Actions artifact here: https://github.com/bufferclick/BuffStrap/actions/runs/${RUN_ID}" '{content: $text}')
 
           separator='?'
           [[ "$WEBHOOK" == *\?* ]] && separator='&'

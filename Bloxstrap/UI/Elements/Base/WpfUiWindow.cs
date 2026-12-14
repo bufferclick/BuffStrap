@@ -237,7 +237,7 @@ namespace Bloxstrap.UI.Elements.Base
 
         private void QueueBackgroundLayoutUpdate()
         {
-            if (_themeBackgroundImage?.Source is BitmapSource)
+            if (_themeBackgroundImage is not null)
             {
                 // A full-quality resample on every WM_SIZE during a drag can pin
                 // the WPF dispatcher for large artwork. Use the fast scaler while
@@ -252,32 +252,44 @@ namespace Bloxstrap.UI.Elements.Base
         private void UpdateBackgroundImageLayout()
         {
             if (_themeBackgroundRoot is null || _themeBackgroundImage is null
-                || _themeBackgroundImage.Source is not BitmapSource bitmap
                 || _themeBackgroundRoot.ActualWidth <= 0 || _themeBackgroundRoot.ActualHeight <= 0)
                 return;
+
+            // GIF decoders often expose an optimized frame-sized bitmap rather than
+            // the GIF logical screen. Size and crop against the file canvas so frames
+            // that only update part of the image cannot change the layout or clip it.
+            Size imageSize = _themeBackgroundPath is not null
+                ? Bloxstrap.Utility.ThemeManager.GetImageLogicalSize(_themeBackgroundPath)
+                : new Size(0, 0);
+            if (imageSize.Width <= 0 || imageSize.Height <= 0)
+            {
+                if (_themeBackgroundImage.Source is not BitmapSource bitmap)
+                    return;
+                imageSize = new Size(bitmap.PixelWidth, bitmap.PixelHeight);
+            }
 
             double rootWidth = _themeBackgroundRoot.ActualWidth;
             double rootHeight = _themeBackgroundRoot.ActualHeight;
             string fit = Bloxstrap.Utility.ThemeManager.Active?.BackgroundFit ?? "Cover";
             double scale = String.Equals(fit, "Contain", StringComparison.OrdinalIgnoreCase)
-                ? Math.Min(rootWidth / bitmap.PixelWidth, rootHeight / bitmap.PixelHeight)
+                ? Math.Min(rootWidth / imageSize.Width, rootHeight / imageSize.Height)
                 : String.Equals(fit, "Fill", StringComparison.OrdinalIgnoreCase)
                     ? 1
-                    : Math.Max(rootWidth / bitmap.PixelWidth, rootHeight / bitmap.PixelHeight);
+                    : Math.Max(rootWidth / imageSize.Width, rootHeight / imageSize.Height);
             double zoom = Math.Clamp(Bloxstrap.Utility.ThemeManager.Active?.BackgroundZoom ?? 1, 0.5, 3);
-            double width = (fit.Equals("Fill", StringComparison.OrdinalIgnoreCase) ? rootWidth : bitmap.PixelWidth * scale) * zoom;
-            double height = (fit.Equals("Fill", StringComparison.OrdinalIgnoreCase) ? rootHeight : bitmap.PixelHeight * scale) * zoom;
+            double width = (fit.Equals("Fill", StringComparison.OrdinalIgnoreCase) ? rootWidth : imageSize.Width * scale) * zoom;
+            double height = (fit.Equals("Fill", StringComparison.OrdinalIgnoreCase) ? rootHeight : imageSize.Height * scale) * zoom;
             var active = Bloxstrap.Utility.ThemeManager.Active;
             double focusX = Math.Clamp(active?.BackgroundFocusX ?? 0.5, 0, 1);
             double focusY = Math.Clamp(active?.BackgroundFocusY ?? 0.5, 0, 1);
-            if (_layoutPixelWidth == bitmap.PixelWidth && _layoutPixelHeight == bitmap.PixelHeight
+            if (_layoutPixelWidth == (int)imageSize.Width && _layoutPixelHeight == (int)imageSize.Height
                 && Math.Abs(_layoutRootWidth - rootWidth) < 0.1 && Math.Abs(_layoutRootHeight - rootHeight) < 0.1
                 && Math.Abs(_layoutFocusX - focusX) < 0.0001 && Math.Abs(_layoutFocusY - focusY) < 0.0001
                 && Math.Abs(_layoutZoom - zoom) < 0.0001 && String.Equals(_layoutFit, fit, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            _layoutPixelWidth = bitmap.PixelWidth;
-            _layoutPixelHeight = bitmap.PixelHeight;
+            _layoutPixelWidth = (int)imageSize.Width;
+            _layoutPixelHeight = (int)imageSize.Height;
             _layoutRootWidth = rootWidth;
             _layoutRootHeight = rootHeight;
             _layoutFocusX = focusX;
