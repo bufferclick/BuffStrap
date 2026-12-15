@@ -87,7 +87,6 @@ namespace Bloxstrap.UI.ViewModels.Installer
                 ShowInTaskbar = true,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
-            };
             window.Show();
             window.Activate();
         }
