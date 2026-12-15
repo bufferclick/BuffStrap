@@ -1,4 +1,4 @@
-﻿using DiscordRPC;
+using DiscordRPC;
 using System.Collections.ObjectModel;
 
 namespace Bloxstrap.Models.Persistable
@@ -45,6 +45,12 @@ namespace Bloxstrap.Models.Persistable
         public int MusicVolume { get; set; } = 35;
         public bool MusicShuffle { get; set; } = false;
         public List<string> MusicTracks { get; set; } = new();
+
+        // Reversible quality preset: retain original values so Potato Mode never
+        // overwrites the user's graphics and mesh settings permanently.
+        public bool PotatoModeEnabled { get; set; } = false;
+        public Dictionary<string, string?> PotatoModeFastFlagsOriginal { get; set; } = new();
+        public Dictionary<string, string?> PotatoModeGlobalSettingsOriginal { get; set; } = new();
 
         public bool StaticDirectory { get; set; } = false;
         public string Channel { get; set; } = RobloxInterfaces.Deployment.DefaultChannel;

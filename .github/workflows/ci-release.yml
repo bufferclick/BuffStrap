@@ -202,13 +202,11 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.36**
-            - Added the Back to main menu button beside Test Mode in the Settings footer and an image-adjustment window when choosing a background.
-            - Added F11 fullscreen toggling and responsive Themes layout; Settings now opens centered rather than restoring an old location.
-            - Fixed glass transparency without requiring a custom panel colour; 100% retains a faint tint.
-            - Fixed background coverage and gradient colors, modeless account/favorites windows, and font changes resetting the accent.
-            - New themes now start from clean defaults instead of copying the selected theme.
-            - Improved animated GIF background sizing and cropping using each GIF's full logical canvas.
+            **What's new in alpha.37**
+            - The Back to main menu button is now only shown on Global Settings, beside Test Mode.
+            - Fixed the launch menu remaining interactive when opening Accounts or Favorites.
+            - Theme music now stops when BuffStrap exits or starts Roblox.
+            - Added Potato mode to force low Roblox graphics and mesh detail; disabling it restores the saved settings.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 

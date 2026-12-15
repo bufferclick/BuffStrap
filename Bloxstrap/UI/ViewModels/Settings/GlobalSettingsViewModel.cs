@@ -1,4 +1,4 @@
-﻿using Bloxstrap.Enums.GBSPresets;
+using Bloxstrap.Enums.GBSPresets;
 
 namespace Bloxstrap.UI.ViewModels.Settings
 {
@@ -8,6 +8,69 @@ namespace Bloxstrap.UI.ViewModels.Settings
         {
             get => App.GlobalSettings.GetReadOnly();
             set => App.GlobalSettings.SetReadOnly(value);
+        }
+
+        public bool PotatoModeEnabled
+        {
+            get => App.Settings.Prop.PotatoModeEnabled;
+            set
+            {
+                if (value == App.Settings.Prop.PotatoModeEnabled)
+                    return;
+
+                if (value)
+                    EnablePotatoMode();
+                else
+                    DisablePotatoMode();
+
+                App.Settings.Prop.PotatoModeEnabled = value;
+                App.Settings.Save();
+                App.FastFlags.Save();
+                App.GlobalSettings.Save();
+                OnPropertyChanged(nameof(PotatoModeEnabled));
+            }
+        }
+
+        private static readonly string[] PotatoFastFlagKeys =
+        {
+            "FIntDebugForceMSAASamples",
+            "DFIntDebugFRMQualityLevelOverride",
+            "DFIntCSGLevelOfDetailSwitchingDistance",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL12",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL23",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL34",
+            "DFIntCSGLevelOfDetailSwitchingDistanceStatic"
+        };
+
+        private static void EnablePotatoMode()
+        {
+            var settings = App.Settings.Prop;
+            settings.PotatoModeFastFlagsOriginal = PotatoFastFlagKeys.ToDictionary(key => key, App.FastFlags.GetValue);
+            settings.PotatoModeGlobalSettingsOriginal = new Dictionary<string, string?>
+            {
+                ["Rendering.SavedQualityLevel"] = App.GlobalSettings.GetPreset("Rendering.SavedQualityLevel")
+            };
+
+            App.GlobalSettings.SetPreset("Rendering.SavedQualityLevel", "1");
+            App.FastFlags.SetValue("FIntDebugForceMSAASamples", "1");
+            App.FastFlags.SetValue("DFIntDebugFRMQualityLevelOverride", "1");
+            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistance", "250");
+            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL12", "250");
+            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL23", "250");
+            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL34", "250");
+            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceStatic", "0");
+        }
+
+        private static void DisablePotatoMode()
+        {
+            var settings = App.Settings.Prop;
+            foreach (var pair in settings.PotatoModeFastFlagsOriginal)
+                App.FastFlags.SetValue(pair.Key, pair.Value);
+            foreach (var pair in settings.PotatoModeGlobalSettingsOriginal)
+                App.GlobalSettings.SetPreset(pair.Key, pair.Value);
+
+            settings.PotatoModeFastFlagsOriginal.Clear();
+            settings.PotatoModeGlobalSettingsOriginal.Clear();
         }
 
         public int FramerateCap

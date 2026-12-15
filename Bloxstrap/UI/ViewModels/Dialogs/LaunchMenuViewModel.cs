@@ -79,9 +79,14 @@ namespace Bloxstrap.UI.ViewModels.Installer
                 return;
             }
 
+            // Keep tool windows independent of the modal launch-menu window. Assigning
+            // it as Owner here caused Windows/WPF activation to leave the menu disabled
+            // after opening Accounts or Favorites.
             var window = new T
             {
-                Owner = Application.Current.Windows.OfType<LaunchMenuDialog>().FirstOrDefault()
+                ShowInTaskbar = true,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
             };
             window.Show();
             window.Activate();

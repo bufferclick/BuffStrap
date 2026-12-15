@@ -132,6 +132,7 @@ namespace Bloxstrap
 
         public static void Terminate(ErrorCode exitCode = ErrorCode.ERROR_SUCCESS)
         {
+            Utility.ThemeManager.StopThemeSong();
             // Termination is sometimes requested by a worker continuation. Serialize
             // the keep-alive decision with the window's Closed event on the UI thread.
             if (!Current.Dispatcher.CheckAccess() && Utility.MusicPlayer.DetachedWindowOpen)

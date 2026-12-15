@@ -276,6 +276,9 @@ namespace Bloxstrap
                 }
             }
 
+            // Theme music is launcher-only and should not continue underneath Roblox.
+            Utility.ThemeManager.StopThemeSong();
+
             // start bootstrapper and show the bootstrapper modal if we're not running silently
             App.Logger.WriteLine(LOG_IDENT, "Initializing bootstrapper");
             App.Bootstrapper = new Bootstrapper(launchMode);
