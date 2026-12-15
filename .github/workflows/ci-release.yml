@@ -258,7 +258,10 @@ jobs:
           fi
           page="${BUILD_PAGE:-https://buff.is-cool.dev/alpha/}"
           zip="https://github.com/bufferclick/BuffStrap/releases/download/$TAG/BuffStrap-alpha-win-x64.zip"
-          body=$(bash site/tools/discord-announce.sh alpha "$TAG" "$page" "$zip")
+          # Use the announcer from this exact tagged release, while keeping the
+          # announcement ledger from main so duplicate sends remain prevented.
+          git show "$TAG:site/tools/discord-announce.sh" > /tmp/discord-announce.sh
+          body=$(bash /tmp/discord-announce.sh alpha "$TAG" "$page" "$zip")
 
           sep="?"
           case "$WEBHOOK" in *\?*) sep="&" ;; esac
