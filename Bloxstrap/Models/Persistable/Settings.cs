@@ -49,6 +49,7 @@ namespace Bloxstrap.Models.Persistable
         // Reversible quality preset: retain original values so Potato Mode never
         // overwrites the user's graphics and mesh settings permanently.
         public bool PotatoModeEnabled { get; set; } = false;
+        public bool? PotatoModeFastFlagManagerOriginal { get; set; }
         public Dictionary<string, string?> PotatoModeFastFlagsOriginal { get; set; } = new();
         public Dictionary<string, string?> PotatoModeGlobalSettingsOriginal { get; set; } = new();
 

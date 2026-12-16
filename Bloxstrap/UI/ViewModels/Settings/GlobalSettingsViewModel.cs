@@ -31,6 +31,8 @@ namespace Bloxstrap.UI.ViewModels.Settings
             }
         }
 
+        // Use only quality/performance controls, and snapshot every value before
+        // touching it so Potato Mode can be fully undone without losing custom flags.
         private static readonly string[] PotatoFastFlagKeys =
         {
             "FIntDebugForceMSAASamples",
@@ -39,26 +41,42 @@ namespace Bloxstrap.UI.ViewModels.Settings
             "DFIntCSGLevelOfDetailSwitchingDistanceL12",
             "DFIntCSGLevelOfDetailSwitchingDistanceL23",
             "DFIntCSGLevelOfDetailSwitchingDistanceL34",
-            "DFIntCSGLevelOfDetailSwitchingDistanceStatic"
+            "DFIntCSGLevelOfDetailSwitchingDistanceStatic",
+            "DFFlagTextureQualityOverrideEnabled",
+            "DFIntTextureQualityOverride",
+            "DFIntFRMMinGrassDistance",
+            "DFIntFRMMaxGrassDistance",
+            "FIntFRMMinGrassQuality",
+            "FFlagDisablePostFx"
         };
 
         private static void EnablePotatoMode()
         {
             var settings = App.Settings.Prop;
+            settings.PotatoModeFastFlagManagerOriginal = App.Settings.Prop.UseFastFlagManager;
             settings.PotatoModeFastFlagsOriginal = PotatoFastFlagKeys.ToDictionary(key => key, App.FastFlags.GetValue);
             settings.PotatoModeGlobalSettingsOriginal = new Dictionary<string, string?>
             {
                 ["Rendering.SavedQualityLevel"] = App.GlobalSettings.GetPreset("Rendering.SavedQualityLevel")
             };
 
+            // FastFlags are the ClientAppSettings control path; force it on so the
+            // low-detail settings actually reach Roblox even if the user disabled it.
+            App.Settings.Prop.UseFastFlagManager = true;
             App.GlobalSettings.SetPreset("Rendering.SavedQualityLevel", "1");
-            App.FastFlags.SetValue("FIntDebugForceMSAASamples", "1");
-            App.FastFlags.SetValue("DFIntDebugFRMQualityLevelOverride", "1");
+            App.FastFlags.SetValue("FIntDebugForceMSAASamples", "0");
+            App.FastFlags.SetValue("DFIntDebugFRMQualityLevelOverride", "0");
             App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistance", "250");
             App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL12", "250");
             App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL23", "250");
             App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL34", "250");
             App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceStatic", "0");
+            App.FastFlags.SetValue("DFFlagTextureQualityOverrideEnabled", "True");
+            App.FastFlags.SetValue("DFIntTextureQualityOverride", "0");
+            App.FastFlags.SetValue("DFIntFRMMinGrassDistance", "0");
+            App.FastFlags.SetValue("DFIntFRMMaxGrassDistance", "0");
+            App.FastFlags.SetValue("FIntFRMMinGrassQuality", "0");
+            App.FastFlags.SetValue("FFlagDisablePostFx", "True");
         }
 
         private static void DisablePotatoMode()
@@ -68,7 +86,10 @@ namespace Bloxstrap.UI.ViewModels.Settings
                 App.FastFlags.SetValue(pair.Key, pair.Value);
             foreach (var pair in settings.PotatoModeGlobalSettingsOriginal)
                 App.GlobalSettings.SetPreset(pair.Key, pair.Value);
+            if (settings.PotatoModeFastFlagManagerOriginal is bool originalFastFlagManager)
+                App.Settings.Prop.UseFastFlagManager = originalFastFlagManager;
 
+            settings.PotatoModeFastFlagManagerOriginal = null;
             settings.PotatoModeFastFlagsOriginal.Clear();
             settings.PotatoModeGlobalSettingsOriginal.Clear();
         }

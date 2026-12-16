@@ -202,8 +202,9 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.38**
-            - Fixed animated GIF theme backgrounds pausing when navigating from Global Settings to Themes.
+            **What's new in alpha.39**
+            - Expanded Potato mode to force the FastFlag manager on and lower graphics, mesh, texture, grass, and post-processing quality.
+            - Disabling Potato mode restores the prior FastFlag manager state and every saved quality/flag value.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 
