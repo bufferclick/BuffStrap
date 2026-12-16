@@ -39,7 +39,7 @@
 
         <controls:OptionControl Margin="0,8,0,0"
             Header="Potato mode"
-            Description="For maximum performance, forces minimum graphics, mesh and texture quality, disables grass and post-processing, and applies these FastFlags on launch. Restart Roblox to apply. Turning it off restores the saved settings.">
+            Description="Sets Roblox graphics quality to its minimum using the standard graphics setting. Experimental rendering overrides are avoided for stability. Restart Roblox to apply. Turning it off restores your previous quality and FastFlag settings.">
             <ui:ToggleSwitch Margin="5,0,0,0" Padding="10,5,10,5" IsChecked="{Binding PotatoModeEnabled, Mode=TwoWay}" />
         </controls:OptionControl>
 

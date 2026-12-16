@@ -60,23 +60,10 @@ namespace Bloxstrap.UI.ViewModels.Settings
                 ["Rendering.SavedQualityLevel"] = App.GlobalSettings.GetPreset("Rendering.SavedQualityLevel")
             };
 
-            // FastFlags are the ClientAppSettings control path; force it on so the
-            // low-detail settings actually reach Roblox even if the user disabled it.
-            App.Settings.Prop.UseFastFlagManager = true;
+            // Use Roblox's supported graphics-quality setting only. Forcing undocumented
+            // rendering FastFlags can make the game client unstable or crash, so do not
+            // change the FastFlag manager or inject rendering flags here.
             App.GlobalSettings.SetPreset("Rendering.SavedQualityLevel", "1");
-            App.FastFlags.SetValue("FIntDebugForceMSAASamples", "0");
-            App.FastFlags.SetValue("DFIntDebugFRMQualityLevelOverride", "0");
-            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistance", "250");
-            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL12", "250");
-            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL23", "250");
-            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceL34", "250");
-            App.FastFlags.SetValue("DFIntCSGLevelOfDetailSwitchingDistanceStatic", "0");
-            App.FastFlags.SetValue("DFFlagTextureQualityOverrideEnabled", "True");
-            App.FastFlags.SetValue("DFIntTextureQualityOverride", "0");
-            App.FastFlags.SetValue("DFIntFRMMinGrassDistance", "0");
-            App.FastFlags.SetValue("DFIntFRMMaxGrassDistance", "0");
-            App.FastFlags.SetValue("FIntFRMMinGrassQuality", "0");
-            App.FastFlags.SetValue("FFlagDisablePostFx", "True");
         }
 
         private static void DisablePotatoMode()

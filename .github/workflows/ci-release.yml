@@ -202,8 +202,8 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.40**
-            - The Back to main menu button now remains visible on every Settings page.
+            **What's new in alpha.41**
+            - Potato mode now uses Roblox's standard minimum graphics quality setting only, avoiding experimental rendering FastFlags that may destabilize or crash the game client.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 
