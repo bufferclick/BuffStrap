@@ -223,10 +223,12 @@ namespace Bloxstrap.UI.Elements.Base
                     App.Logger.WriteLine("WpfUiWindow::ApplyThemeBackground", ex.Message);
                 }
             }
-            else if (imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource))
+            else if (!String.Equals(Path.GetExtension(imagePath), ".gif", StringComparison.OrdinalIgnoreCase)
+                && imageSource is not null && !ReferenceEquals(_themeBackgroundImage.Source, imageSource))
             {
                 // Static files are decoded once off-thread and shared as a frozen
-                // bitmap. A GIF is handled by its animation behavior above.
+                // bitmap. Never replace an animated GIF's behavior-managed frame with
+                // the cached startup still; theme refreshes/navigation would freeze it.
                 _themeBackgroundImage.Source = imageSource;
             }
 

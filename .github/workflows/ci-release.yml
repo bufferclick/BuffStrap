@@ -202,11 +202,8 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.37**
-            - The Back to main menu button is now only shown on Global Settings, beside Test Mode.
-            - Fixed the launch menu remaining interactive when opening Accounts or Favorites.
-            - Theme music now stops when BuffStrap exits or starts Roblox.
-            - Added Potato mode to force low Roblox graphics and mesh detail; disabling it restores the saved settings.
+            **What's new in alpha.38**
+            - Fixed animated GIF theme backgrounds pausing when navigating from Global Settings to Themes.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 

@@ -13,7 +13,9 @@ zip="${4:-}"
 
 # Include a concise player-facing changelog for this release.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
-if [ "$tag" = "v1.8.2-alpha.37" ]; then
+if [ "$tag" = "v1.8.2-alpha.38" ]; then
+  raw=$'Fixed\nAnimated GIF theme backgrounds no longer pause when opening or navigating to Themes'
+elif [ "$tag" = "v1.8.2-alpha.37" ]; then
   raw=$'Fixed\nMain menu stays responsive when opening Accounts and Favorites\nTheme music stops when BuffStrap exits or launches Roblox\nAdded\nBack to main menu button appears only on Global Settings next to Test Mode\nPotato mode lowers Roblox graphics and mesh detail, restoring prior values when disabled'
 elif [ "$tag" = "v1.8.2-alpha.36" ]; then
   raw=$'Added\nTheme background fit, zoom, and focus controls, plus image adjustment preview\nTheme songs, icons, and font assets with import/export support\nImproved window resizing, dragging, and Settings navigation\nFixed\nAnimated GIF backgrounds use their full logical canvas for consistent cropping\nBackground opacity, theme persistence, and startup loading improvements'
