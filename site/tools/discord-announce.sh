@@ -13,7 +13,9 @@ zip="${4:-}"
 
 # Include a concise player-facing changelog for this release.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
-if [ "$tag" = "v1.8.2-alpha.39" ]; then
+if [ "$tag" = "v1.8.2-alpha.40" ]; then
+  raw=$'Fixed\nBack to main menu is always visible throughout Settings, not just Global Settings'
+elif [ "$tag" = "v1.8.2-alpha.39" ]; then
   raw=$'Improved\nPotato Mode now forces FastFlag configuration on and reduces graphics, mesh, texture, grass, and post-processing quality\nDisabling Potato Mode restores the previous settings and FastFlag manager state'
 elif [ "$tag" = "v1.8.2-alpha.38" ]; then
   raw=$'Fixed\nAnimated GIF theme backgrounds no longer pause when opening or navigating to Themes'

@@ -73,8 +73,7 @@ namespace Bloxstrap.UI.Elements.Settings
             {
                 INavigationItem? currentPage = RootNavigation.Current;
                 App.Logger.WriteLine("SettingsNavigation", currentPage?.PageType.FullName ?? "<unknown>");
-                BackToMainMenuButton.Visibility = currentPage?.PageType == typeof(GlobalSettingsPage)
-                    ? Visibility.Visible : Visibility.Collapsed;
+                BackToMainMenuButton.Visibility = Visibility.Visible;
 
                 if (currentPage?.PageType == typeof(GlobalSettingsPage))
                     TryStartDebugMode();
@@ -87,8 +86,7 @@ namespace Bloxstrap.UI.Elements.Settings
             // run scraper
             this.Loaded += (s, e) =>
             {
-                BackToMainMenuButton.Visibility = RootNavigation.Current?.PageType == typeof(GlobalSettingsPage)
-                    ? Visibility.Visible : Visibility.Collapsed;
+                BackToMainMenuButton.Visibility = Visibility.Visible;
                 Dispatcher.InvokeAsync(() =>
                 {
                     BuildSearchIndexAutomatically();
