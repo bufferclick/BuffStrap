@@ -13,7 +13,9 @@ zip="${4:-}"
 
 # Include a concise player-facing changelog for this release.
 previous=$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)
-if [ "$tag" = "v1.8.2-alpha.43" ]; then
+if [ "$tag" = "v1.8.2" ]; then
+  raw=$'Released\nBuffStrap 1.8.2 is now the latest stable version and is available to everyone\nIncludes reliable Settings navigation, custom theme persistence, and stable minimum-graphics Potato mode'
+elif [ "$tag" = "v1.8.2-alpha.43" ]; then
   raw=$'Fixed\nSettings navigation tabs remain visible alongside Back to main menu'
 elif [ "$tag" = "v1.8.2-alpha.42" ]; then
   raw=$'Improved\nBack to main menu stays available in the Settings navigation sidebar across every tab\nCustom theme panel colors persist when switching Settings tabs'
@@ -78,9 +80,9 @@ if [ "$channel" = "alpha" ]; then
   buttons=$(jq -n --arg page "$primary" --arg zip "$zip" \
     '[{type: 2, style: 5, label: "Download", url: $zip}, {type: 2, style: 5, label: "Build page", url: $page}]')
 else
-  mention=''
-  blurb='Restart BuffStrap to pick up the update, or use the download button below.'
-  allowed='{}'
+  mention='<@&1585344446915154053>'
+  blurb='BuffStrap 1.8.2 is now available as the latest stable release. Download it below or from the website.'
+  allowed='{"roles": ["1585344446915154053"]}'
   buttons=$(jq -n --arg url "$primary" \
     '[{type: 2, style: 5, label: "Download", url: $url}, {type: 2, style: 5, label: "Website", url: "https://buff.is-cool.dev"}]')
 fi
