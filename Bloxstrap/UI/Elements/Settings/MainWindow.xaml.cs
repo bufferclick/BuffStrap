@@ -74,10 +74,7 @@ namespace Bloxstrap.UI.Elements.Settings
                 INavigationItem? currentPage = RootNavigation.Current;
                 App.Logger.WriteLine("SettingsNavigation", currentPage?.PageType.FullName ?? "<unknown>");
 
-                // Navigation can cause WPF-UI to refresh its theme resources. Reapply
-                // the active launcher theme afterward so custom panel colours remain
-                // consistent on every Settings tab.
-                ThemeManager.ApplyBrushes(ThemeManager.Active);
+                RestorePanelBrushesAfterNavigation();
 
                 BackToMainMenuButton.Visibility = Visibility.Visible;
 
@@ -98,6 +95,14 @@ namespace Bloxstrap.UI.Elements.Settings
                     BuildSearchIndexAutomatically();
                 }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             };
+        }
+
+        private static void RestorePanelBrushesAfterNavigation()
+        {
+            // Navigation can cause WPF-UI to refresh its theme resources. Reapply
+            // the active launcher theme afterward so custom panel colours remain
+            // consistent on every Settings tab.
+            ThemeManager.ApplyBrushes(ThemeManager.Active);
         }
 
         private void TryStartDebugMode()

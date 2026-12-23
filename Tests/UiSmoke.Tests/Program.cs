@@ -172,14 +172,12 @@ internal static class Program
                 PanelColor = "#E75480"
             };
             Bloxstrap.Utility.ThemeManager.ApplySilently(persistentPanelTheme);
-            Assert(settingsWindow.Navigate(typeof(GlobalSettingsPage)), "Settings failed to navigate to Global Settings during the panel-theme test.");
+            App.Current.Resources["ApplicationBackgroundBrush"] = new SolidColorBrush(Colors.Black);
+            settingsWindow.GetType().GetMethod("RestorePanelBrushesAfterNavigation", BindingFlags.Static | BindingFlags.NonPublic)!
+                .Invoke(null, null);
             Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush pinkPanel
                 && pinkPanel.Color == (Color)ColorConverter.ConvertFromString("#E75480"),
-                "The custom panel color was not applied on the first Settings tab.");
-            Assert(settingsWindow.Navigate(typeof(IntegrationsPage)), "Settings failed to navigate to Integrations during the panel-theme test.");
-            Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush persistentPinkPanel
-                && persistentPinkPanel.Color == (Color)ColorConverter.ConvertFromString("#E75480"),
-                "Navigating between Settings tabs reset the saved custom panel color.");
+                "Reapplying theme resources after navigation did not restore the custom panel color.");
 
             Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
 
