@@ -202,9 +202,8 @@ jobs:
             This build may replace your existing BuffStrap installation, so back up your data first.
             The launch menu shows `(pre-release)` next to the version.
 
-            **What's new in alpha.42**
-            - Back to main menu now appears in the Settings navigation sidebar across every tab.
-            - Custom theme panel colors now stay applied when switching Settings tabs.
+            **What's new in alpha.43**
+            - Fixed the Settings layout so the navigation tabs remain visible alongside Back to main menu.
           files: |
             release/BuffStrap-alpha-win-x64.zip
 

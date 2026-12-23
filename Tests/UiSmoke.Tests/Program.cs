@@ -135,8 +135,14 @@ internal static class Program
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
             var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
             var backButton = settingsWindow.GetType().GetField("BackToMainMenuButton", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(settingsWindow) as Button;
-            Assert(backButton is not null && Grid.GetRow(backButton) == 1 && Grid.GetColumn(backButton) == 0,
-                "Back to main menu is not placed in the Settings navigation sidebar.");
+            var navigation = settingsWindow.GetType().GetField("RootNavigation", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(settingsWindow) as Wpf.Ui.Controls.NavigationFluent;
+            Assert(backButton is not null && Grid.GetRow(backButton) == 1 && Grid.GetColumn(backButton) == 0
+                && navigation is not null && Grid.GetRow(navigation) == 2,
+                "The Settings navigation sidebar is not laid out beneath the search and main-menu controls.");
+            var rightPane = (settingsWindow.FindName("RootGrid") as Grid)?.Children.OfType<Grid>()
+                .FirstOrDefault(child => Grid.GetColumn(child) == 1);
+            Assert(rightPane is not null && Grid.GetRowSpan(rightPane) == 3,
+                "The Settings content pane does not span the full height after adding the sidebar control row.");
 
             // Button-fill gradient customization was intentionally removed; the
             // accent remains an independent selection/focus colour.
