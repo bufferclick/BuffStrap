@@ -39,7 +39,7 @@ jobs:
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
           ALPHA_WEBHOOK: ${{ secrets.DISCORD_ALPHA_WEBHOOK }}
-          STABLE_WEBHOOK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
+          STABLE_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           DELETE_ID: ${{ inputs.delete_id }}
         run: |
           set -u
@@ -52,7 +52,7 @@ jobs:
             secret="DISCORD_ALPHA_WEBHOOK"
           else
             webhook="$STABLE_WEBHOOK"
-            secret="DISCORD_STABLE_WEBHOOK"
+            secret="DISCORD_WEBHOOK"
           fi
 
           if [ -z "$webhook" ]; then

@@ -137,11 +137,11 @@ jobs:
       - name: Notify Discord (stable)
         continue-on-error: true
         env:
-          WEBHOOK: ${{ secrets.DISCORD_STABLE_WEBHOOK }}
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           TAG: ${{ github.ref_name }}
         run: |
           if [ -z "$WEBHOOK" ]; then
-            echo "::error title=Discord::The DISCORD_STABLE_WEBHOOK secret is not set, so no announcement was sent."
+            echo "::error title=Discord::The DISCORD_WEBHOOK secret is not set, so no announcement was sent."
             exit 0
           fi
           # The card layout lives in one script, so the stable channel, the alpha
