@@ -134,8 +134,9 @@ internal static class Program
             var themesPage = new ThemesPage();
             themesPage.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, themesPage));
             var settingsWindow = new Bloxstrap.UI.Elements.Settings.MainWindow(false);
-            Assert(settingsWindow.GetType().GetField("BackToMainMenuButton", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(settingsWindow) is Button,
-                "The Settings footer is missing its Back to main menu action.");
+            var backButton = settingsWindow.GetType().GetField("BackToMainMenuButton", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(settingsWindow) as Button;
+            Assert(backButton is not null && Grid.GetRow(backButton) == 1 && Grid.GetColumn(backButton) == 0,
+                "Back to main menu is not placed in the Settings navigation sidebar.");
 
             // Button-fill gradient customization was intentionally removed; the
             // accent remains an independent selection/focus colour.
@@ -163,6 +164,22 @@ internal static class Program
             Assert(mixed.AccentColor == "#112233", "Previewing a draft changed its accent colour.");
             Assert(Bloxstrap.Utility.ThemeManager.AccentColor == (Color)ColorConverter.ConvertFromString("#112233"),
                 "The accent stopped following the theme while the gradient was previewed.");
+
+            var persistentPanelTheme = new Bloxstrap.Models.Persistable.LauncherTheme
+            {
+                Name = "Smoke persistent panel",
+                AccentColor = "#3366CC",
+                PanelColor = "#E75480"
+            };
+            Bloxstrap.Utility.ThemeManager.ApplySilently(persistentPanelTheme);
+            Assert(settingsWindow.Navigate(typeof(GlobalSettingsPage)), "Settings failed to navigate to Global Settings during the panel-theme test.");
+            Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush pinkPanel
+                && pinkPanel.Color == (Color)ColorConverter.ConvertFromString("#E75480"),
+                "The custom panel color was not applied on the first Settings tab.");
+            Assert(settingsWindow.Navigate(typeof(IntegrationsPage)), "Settings failed to navigate to Integrations during the panel-theme test.");
+            Assert(App.Current.Resources["ApplicationBackgroundBrush"] is SolidColorBrush persistentPinkPanel
+                && persistentPinkPanel.Color == (Color)ColorConverter.ConvertFromString("#E75480"),
+                "Navigating between Settings tabs reset the saved custom panel color.");
 
             Bloxstrap.Utility.ThemeManager.ApplyByName("Default");
 
